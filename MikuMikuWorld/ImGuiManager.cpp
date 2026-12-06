@@ -65,7 +65,13 @@ namespace MikuMikuWorld
 			return Result(ResultStatus::Error, "Failed to initialize ImGui GLFW implementation.");
 #endif
 
+#ifdef __ANDROID__
+		// an ES 3.0 context only accepts GLSL ES version lines; "#version 150"
+		// makes ImGui's shader compile fail and abort on the first frame
+		if (!ImGui_ImplOpenGL3_Init("#version 300 es"))
+#else
 		if (!ImGui_ImplOpenGL3_Init("#version 150"))
+#endif
 			return Result(ResultStatus::Error, "Failed to initialize ImGui OpenGL implementation.");
 
 		setBaseTheme(BaseTheme::DARK);
