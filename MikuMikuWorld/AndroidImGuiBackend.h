@@ -26,6 +26,9 @@ namespace MikuMikuWorld
 	bool AndroidImGui_PinchSpread();
 	// wheel ticks accumulated by a two/three-finger glide; consumed once per frame
 	float AndroidImGui_ConsumeTouchScroll();
+	// raw state of the current single-finger touch in ImGui coordinates:
+	// false when no finger is down or during multi-touch gestures
+	bool AndroidImGui_GetRawTouch(float* x, float* y);
         int AndroidImGui_ConsumeMultiTap();
         struct AndroidTouchDown { float x; float y; double ageSec; };
         int AndroidImGui_ConsumeTouchDowns(AndroidTouchDown* out, int maxCount);

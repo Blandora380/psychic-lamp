@@ -29,6 +29,10 @@ namespace MikuMikuWorld
 	// empty side areas (outside the note lanes); such drags pan the view instead
 	// of selecting, placing notes or moving the playhead
 	static bool s_dragOnTimelineSide = false;
+#ifdef __ANDROID__
+	static bool s_sideTouchHeld = false;
+	static float s_sideRawTouchY = 0.0f;
+#endif
 
 	static json hiSpeedSelectionToJson(const std::vector<HiSpeedChange>& hiSpeeds)
 	{
@@ -722,17 +726,31 @@ namespace MikuMikuWorld
 			hoverLane = positionToLane(mousePos.x);
 
 #ifdef __ANDROID__
-			// touch: a drag that starts on the empty side areas (outside the note
-			// lanes) pans the timeline instead of selecting or placing notes
-			const bool touchPointer = io.MouseSource == ImGuiMouseSource_TouchScreen;
-			const bool mouseOnTimelineSide = mouseInTimeline &&
-				(ImGui::GetMousePos().x < getTimelineStartX() || ImGui::GetMousePos().x > getTimelineEndX());
-#else
-			const bool touchPointer = false;
-			const bool mouseOnTimelineSide = false;
+			// Android touch: watch the backend's raw single-finger state. If a
+			// touch starts on the empty side areas (outside the note lanes) it
+			// pans the timeline instead of selecting, placing notes or moving the
+			// playhead. Driven by raw touch rather than ImGui's mouse so hover and
+			// click quirks on touchscreens can't block it.
+			float rawTouchX = 0.0f, rawTouchY = 0.0f;
+			const bool rawTouchDown = AndroidImGui_GetRawTouch(&rawTouchX, &rawTouchY);
+			if (rawTouchDown && !s_sideTouchHeld)
+			{
+				const bool inTimelineRect = rawTouchX >= position.x && rawTouchX <= position.x + size.x &&
+					rawTouchY >= position.y && rawTouchY <= position.y + size.y;
+				const bool onSide = rawTouchX < getTimelineStartX() || rawTouchX > getTimelineEndX();
+				s_dragOnTimelineSide = inTimelineRect && onSide && !pasting && !UI::isAnyPopupOpen();
+			}
+			else if (!rawTouchDown && s_sideTouchHeld)
+				s_dragOnTimelineSide = false;
+
+			if (rawTouchDown)
+			{
+				if (s_dragOnTimelineSide && s_sideTouchHeld)
+					offset += rawTouchY - s_sideRawTouchY;
+				s_sideRawTouchY = rawTouchY;
+			}
+			s_sideTouchHeld = rawTouchDown;
 #endif
-			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-				s_dragOnTimelineSide = touchPointer && mouseOnTimelineSide && !ImGui::IsAnyItemHovered();
 
 			if (mouseInTimeline && !UI::isAnyPopupOpen())
 			{
@@ -744,7 +762,9 @@ namespace MikuMikuWorld
 #endif
 				if (io.KeyCtrl || pinchZoom)
 				{
-					setZoom(zoom + (io.MouseWheel * 0.1f));
+					// pinch zoom reacts ~3x stronger than a wheel notch so a
+					// finger spread of a given size feels like a usable zoom
+					setZoom(zoom + (io.MouseWheel * (pinchZoom ? 0.3f : 0.1f)));
 				}
 				else
 				{
@@ -776,14 +796,6 @@ namespace MikuMikuWorld
 					// Clicked and dragging inside the timeline
 					if (clickedOnTimeline && ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsAnyItemHovered() && ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left, 10.0f) && !playing && !s_dragOnTimelineSide)
 						dragging = true;
-				}
-
-				// Android touch: dragging a side area pans the timeline, in any note mode
-				if (s_dragOnTimelineSide && !pasting &&
-					!ImGui::IsAnyItemHovered() && !ImGui::IsAnyItemActive() &&
-					ImGui::IsMouseDown(ImGuiMouseButton_Left) && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
-				{
-					offset += io.MouseDelta.y;
 				}
 
 				if (ImGui::IsAnyPressed(config.input.cancelPaste) || ImGui::IsMouseClicked(ImGuiMouseButton_Right))

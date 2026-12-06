@@ -215,6 +215,17 @@ namespace MikuMikuWorld
 		return delta;
 	}
 
+	bool AndroidImGui_GetRawTouch(float* x, float* y)
+	{
+		// touchDown only tracks a single finger; it is cleared the moment a
+		// second finger joins, so multi-finger gestures never read as a drag
+		if (!touchDown)
+			return false;
+		if (x) *x = previousTouchX;
+		if (y) *y = previousTouchY;
+		return true;
+	}
+
 	int AndroidImGui_ConsumeMultiTap()
         {
                 const int value = pendingMultiTap;
