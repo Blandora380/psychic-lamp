@@ -10,6 +10,9 @@
 #include "ImageCrop.h"
 #include "NativeScoreSerializer.h"
 #include "ScoreSerializeWindow.h"
+#ifdef __ANDROID__
+#include "AndroidFileDialog.h"
+#endif
 #include "Canvas/Core/ChartIO.h"
 #include "Canvas/Core/SkillFever.h"
 #include "Canvas/Core/SongProject.h"
@@ -646,6 +649,11 @@ namespace MikuMikuWorld
 		{
 			context.score.metadata = context.workingData.toScoreMetadata();
 			NativeScoreSerializer().serialize(context.score, filename);
+#ifdef __ANDROID__
+			// the SAF picked a document as a local copy: push the save back to it
+			if (!MikuMikuWorld::AndroidFileDialog_Commit(filename))
+				throw std::runtime_error("Could not save the document to its Android location.");
+#endif
 
 			UI::setWindowTitle(IO::File::getFilename(filename));
 			context.upToDate = true;
@@ -1109,7 +1117,12 @@ namespace MikuMikuWorld
 		if (ImGui::BeginMenu(getString("window")))
 		{
 			if (ImGui::MenuItem(getString("vsync"), NULL, &Application::windowState.vsync))
+#ifndef __ANDROID__
+				// the shell presents at the display's rate; there is no swap interval to set
 				glfwSwapInterval(Application::windowState.vsync);
+#else
+				;
+#endif
 
 			ImGui::MenuItem(getString("show_fps"), NULL, &config.showFPS);
 
@@ -1432,7 +1445,9 @@ namespace MikuMikuWorld
 		if (!options.exportVideo.empty() && frame > 8 && !videoExport.isRunning())
 		{
 			std::printf("%s\n", videoExport.lastResult().c_str());
+#ifndef __ANDROID__
 			glfwSetWindowShouldClose(glfwGetCurrentContext(), 1);
+#endif
 		}
 	}
 

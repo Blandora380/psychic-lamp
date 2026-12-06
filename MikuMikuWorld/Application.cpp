@@ -16,6 +16,9 @@
 #include "NoteSkin.h"
 #include "Canvas/Core/Profiler.h"
 #include "Canvas/Preview/CustomSkins.h"
+#ifdef __ANDROID__
+#include "AndroidImGuiBackend.h"
+#endif
 #include <chrono>
 #include <thread>
 #include <algorithm>
@@ -117,7 +120,12 @@ namespace MikuMikuWorld
 
 		std::string resolveUserDataDir(const std::string& resourceDir)
 		{
-#if defined(__APPLE__)
+#if defined(__ANDROID__)
+			// Android: no HOME/XDG; settings live in the app's internal data
+			// directory next to the extracted res/ tree (the shell passes it as root)
+			(void)resourceDir;
+			return resourceDir;
+#elif defined(__APPLE__)
 			const char* homeDir = std::getenv("HOME");
 			if (homeDir && *homeDir)
 				return ensureTrailingSlash(std::string(homeDir) + "/Library/Application Support/" + Canvas::Branding::USER_DATA_FOLDER);
@@ -273,8 +281,10 @@ namespace MikuMikuWorld
 			Canvas::Preview::releaseGlResources();
 			Canvas::SekaiStyle::releaseGlResources();
 			imgui->shutdown();
+#ifndef __ANDROID__
 			glfwDestroyWindow(window);
 			glfwTerminate();
+#endif
 		}
 		initialized = false;
 	}
@@ -374,7 +384,10 @@ namespace MikuMikuWorld
 			language = config.language;
 		}
 
-#ifdef __APPLE__
+#ifdef __ANDROID__
+		// The NativeActivity surface drives the UI scale (AndroidImGui backend)
+		float dpiScale = AndroidImGui_GetDensity();
+#elif defined(__APPLE__)
 		// GLFW reports Retina backing scale here, but the UI already renders in logical points
 		// (the framebuffer is scaled by the backend). Applying it again makes the UI oversized.
 		float dpiScale = 1.0f;
@@ -404,6 +417,11 @@ namespace MikuMikuWorld
 		Canvas::Sekai::assets().refresh(config.sekaiAssetsDir);
 		imgui->updateTitleFont(config.sekaiMode ? Canvas::Sekai::assets().font("FOT-RodinNTLGPro-DB.otf") : std::string{});
 
+#ifdef __ANDROID__
+		// two-finger pinch becomes a scroll: timeline scroll / zoom, popup scrolling
+		if (const float pinch = AndroidImGui_ConsumePinchZoom())
+			ImGui::GetIO().AddMouseWheelEvent(0.0f, pinch * 3.0f);
+#endif
 		imgui->begin();
 
 		UI::updateBtnSizesDpiScaling(dpiScale * config.uiScale);
@@ -438,11 +456,19 @@ namespace MikuMikuWorld
 				{
 				case DialogResult::Yes:
 					editor->trySave(editor->getWorkingFilename().data());
+#ifdef __ANDROID__
+					AndroidRequestExit();
+#else
 					glfwSetWindowShouldClose(window, 1);
+#endif
 					break;
 
 				case DialogResult::No:
+#ifdef __ANDROID__
+					AndroidRequestExit();
+#else
 					glfwSetWindowShouldClose(window, 1);
+#endif
 					break;
 
 				case DialogResult::Cancel:
@@ -455,7 +481,11 @@ namespace MikuMikuWorld
 			}
 			else
 			{
+#ifdef __ANDROID__
+				AndroidRequestExit();
+#else
 				glfwSetWindowShouldClose(window, 1);
+#endif
 			}
 		}
 
@@ -510,7 +540,11 @@ namespace MikuMikuWorld
 			for (int key = ImGuiKey_NamedKey_BEGIN; !input && key < ImGuiKey_NamedKey_END; ++key)
 				input = ImGui::IsKeyDown(static_cast<ImGuiKey>(key));
 			if (input)
+#ifdef __ANDROID__
+				lastActivity = ImGui::GetTime();
+#else
 				lastActivity = glfwGetTime();
+#endif
 		}
 		{
 			CANVAS_PROFILE("editor.update");
@@ -578,11 +612,18 @@ namespace MikuMikuWorld
 		}
 		if (automation.active())
 			runAutomation();
+#ifndef __ANDROID__
+		// AndroidMain swaps the EGL buffers after update() returns
 		glfwSwapBuffers(window);
+#endif
 	}
 
 	void Application::runAutomation()
 	{
+#ifdef __ANDROID__
+		// screenshot/automation runs are a desktop-only entry point (--screenshot etc.)
+		return;
+#else
 		++automationFrame;
 		if (automation.screenshot.empty() || automationFrame < automation.frames)
 			return;
@@ -601,6 +642,7 @@ namespace MikuMikuWorld
 		automation.screenshot.clear();
 		if (automation.exportVideo.empty())
 			glfwSetWindowShouldClose(window, 1);
+#endif
 	}
 
 	void Application::startIntro()
@@ -686,7 +728,10 @@ namespace MikuMikuWorld
 	void Application::setFullScreen(bool fullScreen)
 	{
 		Application::windowState.fullScreen = config.fullScreen = fullScreen;
-
+#ifdef __ANDROID__
+		// the shell always fills the screen; there is no window to resize
+		(void)fullScreen;
+#else
 		GLFWmonitor* mainMonitor = glfwGetPrimaryMonitor();
 		const GLFWvidmode* mode = glfwGetVideoMode(mainMonitor);
 		if (fullScreen)
@@ -711,6 +756,7 @@ namespace MikuMikuWorld
 				mode->refreshRate
 			);
 		}
+#endif
 	}
 
 	// CPU time the whole process has used so far, every thread (seconds); --bench reports it
@@ -767,6 +813,11 @@ namespace MikuMikuWorld
 
 	void Application::run()
 	{
+#ifdef __ANDROID__
+		// The NativeActivity event loop in AndroidMain.cpp drives update()
+		// while its EGL surface is current; there is no desktop loop here.
+		return;
+#else
 #ifdef _WIN32
 		HWND hwnd = glfwGetWin32Window(window);
 
@@ -871,11 +922,19 @@ namespace MikuMikuWorld
 		// an automated run must not overwrite the user's window size and settings
 		if (!automation.active())
 			writeSettings();
+#endif
 	}
 
 	bool Application::attemptSave()
 	{
 		return editor && editor->trySave(editor->getWorkingFilename().data());
+	}
+
+	void Application::autoSaveNow()
+	{
+		// Android shell: run the editor's autosave when the app is paused
+		if (editor)
+			editor->autoSave();
 	}
 
 	bool Application::isEditorUpToDate() const

@@ -2,6 +2,10 @@
 #include "ApplicationConfiguration.h"
 #include "ImGui/imgui_impl_glfw.h"
 #include "ImGui/imgui_impl_opengl3.h"
+#ifdef __ANDROID__
+#include "AndroidImGuiBackend.h"
+#include "AndroidFileDialog.h"
+#endif
 #include "../Depends/glad/include/glad/glad.h"
 #include "../Depends/GLFW/include/GLFW/glfw3.h"
 #include "File.h"
@@ -30,9 +34,12 @@ namespace MikuMikuWorld
 		configFilename = Application::getUserDataDir() + IMGUI_CONFIG_FILENAME;
 
 		ImGuiIO& io = ImGui::GetIO();
-		io.ConfigFlags |=
-			ImGuiConfigFlags_DockingEnable |
-			ImGuiConfigFlags_ViewportsEnable;
+		io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
+#ifndef __ANDROID__
+		// multi-viewport needs the GLFW platform backend; the Android shell
+		// draws everything into its single EGL surface
+		io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;
+#endif
 		// the app scales itself from the content scale of the monitor its window is on
 		// (Application::update); letting ImGui rescale on top of that made everything grow
 		// or shrink twice after a display scale / resolution change
@@ -44,9 +51,19 @@ namespace MikuMikuWorld
 		io.ConfigViewportsNoAutoMerge = true;
 		io.ConfigDebugHighlightIdConflicts = false;
 		io.IniFilename = configFilename.c_str();
-
+#ifdef __ANDROID__
+		// links (Help / publish) open in the system browser instead of a shell
+		ImGui::GetPlatformIO().Platform_OpenInShellFn = [](ImGuiContext*, const char* url)
+		{
+			if (url)
+				AndroidFileDialog_OpenUrl(url);
+			return true;
+		};
+		(void)window;
+#else
 		if (!ImGui_ImplGlfw_InitForOpenGL(window, true))
 			return Result(ResultStatus::Error, "Failed to initialize ImGui GLFW implementation.");
+#endif
 
 		if (!ImGui_ImplOpenGL3_Init("#version 150"))
 			return Result(ResultStatus::Error, "Failed to initialize ImGui OpenGL implementation.");
@@ -205,14 +222,20 @@ namespace MikuMikuWorld
 	void ImGuiManager::shutdown()
 	{
 		ImGui_ImplOpenGL3_Shutdown();
+#ifndef __ANDROID__
 		ImGui_ImplGlfw_Shutdown();
+#endif
 		ImGui::DestroyContext();
 	}
 
 	void ImGuiManager::begin()
 	{
 		ImGui_ImplOpenGL3_NewFrame();
+#ifdef __ANDROID__
+		AndroidImGui_BeginFrame();
+#else
 		ImGui_ImplGlfw_NewFrame();
+#endif
 		ImGui::NewFrame();
 	}
 
@@ -231,6 +254,7 @@ namespace MikuMikuWorld
 		ImGui::Render();
 		ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
+#ifndef __ANDROID__
 		if (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_ViewportsEnable)
 		{
 			GLFWwindow* backupCurrentContext = glfwGetCurrentContext();
@@ -238,6 +262,9 @@ namespace MikuMikuWorld
 			ImGui::RenderPlatformWindowsDefault();
 			glfwMakeContextCurrent(window);
 		}
+#else
+		(void)window;
+#endif
 	}
 
 	void ImGuiManager::loadFont(const std::string& filename, float size)

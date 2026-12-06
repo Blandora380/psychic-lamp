@@ -17,6 +17,16 @@ option(CANVAS_BUILD_APP   "Build the Canvas Editor desktop app (needs OpenGL + G
 option(CANVAS_BUILD_CLI   "Build canvas-cli (convert / check charts from a terminal)" ON)
 option(CANVAS_BUILD_TESTS "Build the canvas_tests unit test runner" ON)
 
+if(ANDROID)
+    # Android: one NativeActivity shared library (see the app section below);
+    # no desktop CLI / test executables
+    set(CANVAS_BUILD_CLI OFF)
+    set(CANVAS_BUILD_TESTS OFF)
+    # the sources end up in a SHARED lib, so they must be position independent
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+    add_compile_options(-O2)
+endif()
+
 set(SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/MikuMikuWorld")
 set(DEPS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Depends")
 
@@ -97,11 +107,17 @@ else()
         target_link_options(canvas_core PUBLIC -static -static-libgcc -static-libstdc++)
         set(ZLIB_USE_STATIC_LIBS ON)
     endif()
-    find_package(ZLIB REQUIRED)
-    find_package(Threads REQUIRED)
-    target_link_libraries(canvas_core PUBLIC ZLIB::ZLIB Threads::Threads ${CMAKE_DL_LIBS})
-    if(NOT APPLE AND NOT WIN32)
-        target_link_libraries(canvas_core PUBLIC m)
+    if(ANDROID)
+        # NDK toolchain: zlib.h + libz live in the sysroot (link plain -lz; no
+        # find_package needed), pthreads are in libc
+        target_link_libraries(canvas_core PUBLIC z ${CMAKE_DL_LIBS} m)
+    else()
+        find_package(ZLIB REQUIRED)
+        find_package(Threads REQUIRED)
+        target_link_libraries(canvas_core PUBLIC ZLIB::ZLIB Threads::Threads ${CMAKE_DL_LIBS})
+        if(NOT APPLE AND NOT WIN32)
+            target_link_libraries(canvas_core PUBLIC m)
+        endif()
     endif()
 endif()
 
@@ -116,6 +132,13 @@ if(APPLE)
     target_link_libraries(canvas_core PUBLIC "-framework AppKit" "-framework Cocoa")
 elseif(WIN32)
     target_link_libraries(canvas_core PUBLIC comdlg32 shell32 ole32 uuid)
+endif()
+
+if(ANDROID)
+    # File.cpp talks to the SAF through AndroidFileDialog.h, which pulls in the
+    # NDK's native_app_glue header
+    target_include_directories(canvas_core PUBLIC "${CMAKE_ANDROID_NDK}/sources/android/native_app_glue")
+    target_compile_definitions(canvas_core PUBLIC MIKUMIKUWORLD_ANDROID)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -152,16 +175,52 @@ if(CANVAS_BUILD_APP)
         "${DEPS_DIR}/glad/src/glad.c"
     )
 
-    add_executable(CanvasEditor ${CANVAS_APP_SOURCES})
-    target_link_libraries(CanvasEditor PRIVATE canvas_core)
+    if(ANDROID)
+        # Android: a single NativeActivity shared library named "main"
+        # (android.app.lib_name) driven by AndroidMain.cpp / the EGL shell
+        list(REMOVE_ITEM CANVAS_APP_SOURCES
+            "${SRC_DIR}/main.cpp"
+            "${SRC_DIR}/ImGui/imgui_impl_glfw.cpp"
+        )
+        list(APPEND CANVAS_APP_SOURCES
+            "${SRC_DIR}/AndroidMain.cpp"
+            "${SRC_DIR}/AndroidImGuiBackend.cpp"
+            "${SRC_DIR}/AndroidFileDialog.cpp"
+            "${CMAKE_ANDROID_NDK}/sources/android/native_app_glue/android_native_app_glue.c"
+        )
+        add_library(main SHARED ${CANVAS_APP_SOURCES})
+        target_link_libraries(main PRIVATE canvas_core)
 
-    target_include_directories(CanvasEditor PRIVATE
-        "${DEPS_DIR}/glad/include"
-        "${DEPS_DIR}/GLFW/include"
-        "${DEPS_DIR}/miniaudio"
-        "${DEPS_DIR}/stb_vorbis"
-    )
+        target_include_directories(main PRIVATE
+            "${DEPS_DIR}/glad/include"
+            "${DEPS_DIR}/GLFW/include"
+            "${DEPS_DIR}/miniaudio"
+            "${DEPS_DIR}/stb_vorbis"
+            "${CMAKE_ANDROID_NDK}/sources/android/native_app_glue"
+        )
+        target_compile_definitions(main PRIVATE
+            IMGUI_IMPL_OPENGL_ES3
+            MIKUMIKUWORLD_ANDROID
+            GLFW_INCLUDE_NONE
+            _FILE_OFFSET_BITS=64
+        )
+        # native_app_glue + the JNI entry points must survive linker GC
+        target_link_options(main PRIVATE "-u" "ANativeActivity_onCreate")
+        target_link_libraries(main PRIVATE android log EGL GLESv3 z)
+    else()
+        add_executable(CanvasEditor ${CANVAS_APP_SOURCES})
+        target_link_libraries(CanvasEditor PRIVATE canvas_core)
 
+        target_include_directories(CanvasEditor PRIVATE
+            "${DEPS_DIR}/glad/include"
+            "${DEPS_DIR}/GLFW/include"
+            "${DEPS_DIR}/miniaudio"
+            "${DEPS_DIR}/stb_vorbis"
+        )
+    endif()
+
+    # desktop-only: platform window/GL linking, resource copy, install
+    if(NOT ANDROID)
     if(APPLE)
         set(MAC_APP_ICON "${SRC_DIR}/mmw_icon.icns")
 
@@ -278,4 +337,5 @@ if(CANVAS_BUILD_APP)
 
     install(TARGETS CanvasEditor RUNTIME DESTINATION . BUNDLE DESTINATION .)
     install(DIRECTORY "${SRC_DIR}/res" DESTINATION .)
+    endif() # NOT ANDROID
 endif()

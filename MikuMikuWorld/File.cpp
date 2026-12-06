@@ -1,5 +1,8 @@
 #include "File.h"
 #include "IO.h"
+#ifdef __ANDROID__
+#include "AndroidFileDialog.h"
+#endif
 #ifdef _WIN32
 #include <windows.h>
 #include <shlobj.h>
@@ -399,6 +402,14 @@ namespace IO
 			outputFilename = [[url path] UTF8String];
 			return outputFilename.empty() ? FileDialogResult::Cancel : FileDialogResult::OK;
 		}
+#elif defined(__ANDROID__)
+		std::vector<std::string> patterns;
+		patterns.reserve(filters.size());
+		for (const auto& filter : filters)
+			patterns.push_back(filter.filterType);
+		outputFilename = MikuMikuWorld::AndroidFileDialog_Pick(
+			type == DialogType::Save, title, patterns, defaultExtension, inputFilename);
+		return outputFilename.empty() ? FileDialogResult::Cancel : FileDialogResult::OK;
 #else
 		// Linux / other unix: zenity (GTK) or kdialog (KDE)
 		std::vector<std::string> patterns;

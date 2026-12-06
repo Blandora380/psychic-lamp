@@ -1,0 +1,70 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.mikumikuworld.editor'
+    compileSdk 35
+    buildToolsVersion '36.1.0'
+    ndkVersion '27.2.12479018'
+
+    defaultConfig {
+        applicationId 'io.github.blandora380.canvaseditor'
+        manifestPlaceholders = [appLabel: 'Canvas Editor']
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName '1.3.0b'
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_shared', '-DANDROID_PLATFORM=android-26'
+                targets 'main'
+            }
+        }
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs += [layout.buildDirectory.dir('generated/assets/canvas')]
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path file('../../CMakeLists.txt')
+            version '3.22.1'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+}
+
+dependencies {
+}
+
+// Bundle MikuMikuWorld/res into the APK and write the index AndroidMain's
+// copyAssetTree() reads (res/android_asset_index.txt). The Windows-only
+// ONNX runtime and model stay out: beat detection is desktop-only.
+tasks.register('syncEditorAssets', Sync) {
+    from file('../../MikuMikuWorld/res') {
+        exclude 'ort/**'
+        exclude 'models/**'
+    }
+    into layout.buildDirectory.dir('generated/assets/canvas/res')
+    doLast {
+        def assetRoot = layout.buildDirectory.dir('generated/assets/canvas/res').get().asFile
+        def files = fileTree(assetRoot).files.findAll { it.name != 'android_asset_index.txt' }
+                .collect { assetRoot.toPath().relativize(it.toPath()).toString().replace('\\', '/') }
+                .sort()
+        new File(assetRoot, 'android_asset_index.txt').text = files.join('\n') + '\n'
+    }
+}
+
+tasks.named('preBuild').configure {
+    dependsOn tasks.named('syncEditorAssets')
+}

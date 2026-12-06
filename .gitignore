@@ -377,3 +377,10 @@ MikuMikuWorld/imgui_config.ini
 /dist/
 /out/
 
+# Android (android/ Gradle project)
+/android/.gradle/
+/android/app/build/
+**/.cxx/
+**/.gradle/
+local.properties
+

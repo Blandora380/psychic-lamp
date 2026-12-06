@@ -150,6 +150,8 @@ namespace MikuMikuWorld
 		void dispose();
 		void setFullScreen(bool fullScreen);
 		bool attemptSave();
+		// Android shell: force an editor autosave when the app goes to the background
+		void autoSaveNow();
 		bool isEditorUpToDate() const;
 
 		GLFWwindow* getGlfwWindow() { return window; }

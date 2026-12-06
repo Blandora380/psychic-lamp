@@ -427,11 +427,16 @@ namespace MikuMikuWorld
 
 	void UI::setWindowTitle(std::string title)
 	{
+#ifdef __ANDROID__
+		// no window title; the activity label is fixed by the manifest
+		(void)title;
+#else
 		GLFWwindow* window = glfwGetCurrentContext();
 		if (!window)
 			return;
 
 		glfwSetWindowTitle(window, IO::formatString("%s - %s", APP_NAME, title.c_str()).c_str());
+#endif
 	}
 
 	bool UI::isSystemDarkMode()

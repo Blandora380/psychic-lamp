@@ -1155,7 +1155,11 @@ namespace MikuMikuWorld
 						UI::endPropertyColumns();
 
 						if (vsync != Application::windowState.vsync)
+#ifndef __ANDROID__
 							glfwSwapInterval(Application::windowState.vsync ? 1 : 0);
+#else
+							;
+#endif
 					}
 
 					ImGui::EndChild();

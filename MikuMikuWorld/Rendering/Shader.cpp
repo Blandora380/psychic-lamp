@@ -60,6 +60,16 @@ namespace MikuMikuWorld
 			std::cout << "SHADER::COMPILE: failed to read shader source\n" << e.what() << '\n';
 		}
 
+#ifdef __ANDROID__
+		// GLES 3.0: the same shaders, one version line and default precision
+		for (std::string* shader : { &vertexCode, &fragmentCode })
+		{
+			const auto version = shader->find("#version 330 core");
+			if (version != std::string::npos)
+				shader->replace(version, sizeof("#version 330 core") - 1, "#version 300 es\nprecision highp float;");
+		}
+#endif
+
 		const char* vShaderCode = vertexCode.c_str();
 		const char* fShaderCode = fragmentCode.c_str();
 

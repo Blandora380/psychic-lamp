@@ -7,9 +7,15 @@
 #include "ApplicationConfiguration.h"
 #include "UI.h"
 #include "stb_image.h"
+#ifdef __ANDROID__
+#include "AndroidImGuiBackend.h"
+#include <EGL/egl.h>
+#include <string>
+#endif
 
 namespace MikuMikuWorld
 {
+#ifndef __ANDROID__
 	void frameBufferResizeCallback(GLFWwindow* window, int width, int height)
 	{
 		glViewport(0, 0, width, height);
@@ -43,9 +49,28 @@ namespace MikuMikuWorld
 	{
 		Application::windowState.maximized = _maximized;
 	}
+#endif
 
 	Result Application::initOpenGL()
 	{
+#ifdef __ANDROID__
+		// AndroidMain owns the NativeActivity EGL context before the editor is
+		// initialized. Load the project's existing OpenGL entry points from it.
+		gladLoadGLLoader(reinterpret_cast<GLADloadproc>(eglGetProcAddress));
+		const auto* versionText = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+		if (!versionText || std::string(versionText).find("OpenGL ES 3") == std::string::npos)
+			return Result(ResultStatus::Error, "An OpenGL ES 3 context is required.");
+
+		glViewport(AndroidImGui_GetViewportLeft(), AndroidImGui_GetViewportTop(),
+			AndroidImGui_GetViewportWidth(), AndroidImGui_GetViewportHeight());
+		glLineWidth(1.0f);
+		glPointSize(1.0f);
+		glEnable(GL_BLEND);
+		glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+		glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_ADD);
+		loadAppIcon();
+		return Result::Ok();
+#else
 		// GLFW initializion
 		const char* glfwErrorDescription = NULL;
 		int possibleError = GLFW_NO_ERROR;
@@ -157,6 +182,7 @@ namespace MikuMikuWorld
 		glViewport(0, 0, width, height);
 
 		return Result::Ok();
+#endif
 	}
 
 	void Application::loadAppIcon()
@@ -179,9 +205,12 @@ namespace MikuMikuWorld
 		if (!pixels)
 			return;
 
+#ifndef __ANDROID__
 		GLFWimage image{ width, height, pixels };
 #ifndef __APPLE__
+		// no window to set an icon on on Android; the launcher icon comes from the manifest
 		glfwSetWindowIcon(window, 1, &image);
+#endif
 #endif
 		{
 			// the menu bar logo draws the icon too
