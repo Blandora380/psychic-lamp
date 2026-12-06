@@ -51,7 +51,7 @@ dependencies {
 // copyAssetTree() reads (res/android_asset_index.txt). The Windows-only
 // ONNX runtime and model stay out: beat detection is desktop-only.
 tasks.register('syncEditorAssets', Sync) {
-    from file('../../MikuMikuWorld/res') {
+    from(file('../../MikuMikuWorld/res')) {
         exclude 'ort/**'
         exclude 'models/**'
     }
