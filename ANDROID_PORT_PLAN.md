@@ -25,7 +25,12 @@ shell from the author's earlier MikuMikuWorld Android port.
 - GLSL is rewritten at load (`#version 330 core` → `#version 300 es +
   precision highp float;`) in `Rendering/Shader.cpp`.
 - ImGui runs without multi-viewport (single EGL surface); touch is translated
-  to ImGui mouse events, long-press = right click, two-finger pinch = wheel.
+  to ImGui mouse events. Gestures: tap = click, long-press = right click,
+  one-finger drag on the timeline's empty side areas = pan (in any note mode),
+  two-finger spread = zoom the timeline (other windows scroll with it),
+  two/three-finger glide = scroll like a wheel, two-finger tap = undo,
+  three-finger tap = redo (detected in `AndroidImGuiBackend.cpp`, consumed in
+  `ScoreEditor.cpp` / `ScoreEditorTimeline.cpp`).
 - Desktop-only seams are guarded with `#ifdef __ANDROID__` in
   `Application.cpp`, `ImGuiManager.cpp`, `OpenGlLoader.cpp`, `File.cpp`,
   `ScoreEditor*.cpp`, `UI.cpp`.

@@ -21,6 +21,11 @@ namespace MikuMikuWorld
 	void AndroidImGui_QueueText(const char* utf8);
 	void AndroidImGui_QueueKey(int keyCode, bool down);
 	float AndroidImGui_ConsumePinchZoom();
+	// true while the current multi-finger gesture has spread far enough to be a zoom
+	// (as opposed to two fingers gliding together, which scrolls)
+	bool AndroidImGui_PinchSpread();
+	// wheel ticks accumulated by a two/three-finger glide; consumed once per frame
+	float AndroidImGui_ConsumeTouchScroll();
         int AndroidImGui_ConsumeMultiTap();
         struct AndroidTouchDown { float x; float y; double ageSec; };
         int AndroidImGui_ConsumeTouchDowns(AndroidTouchDown* out, int maxCount);

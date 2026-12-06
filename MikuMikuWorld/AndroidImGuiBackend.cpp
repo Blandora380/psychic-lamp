@@ -39,6 +39,13 @@ namespace MikuMikuWorld
 		float pinchPreviousDistance = 0.0f;
 		float pinchBaseDistance = 0.0f;
 		float pendingPinchZoom = 0.0f;
+		bool pinchSpread = false;
+		bool scrollEngaged = false;
+		float gestureStartX = 0.0f;
+		float gestureStartY = 0.0f;
+		float gestureCenterX = 0.0f;
+		float gestureCenterY = 0.0f;
+		float pendingTouchScroll = 0.0f;
             bool leftDownPending = false;
             bool multiTapTravel = false;
             int multiTapMaxPointers = 0;
@@ -196,6 +203,18 @@ namespace MikuMikuWorld
 		return delta;
 	}
 
+	bool AndroidImGui_PinchSpread()
+	{
+		return pinchSpread;
+	}
+
+	float AndroidImGui_ConsumeTouchScroll()
+	{
+		const float delta = pendingTouchScroll;
+		pendingTouchScroll = 0.0f;
+		return delta;
+	}
+
 	int AndroidImGui_ConsumeMultiTap()
         {
                 const int value = pendingMultiTap;
@@ -335,8 +354,24 @@ namespace MikuMikuWorld
 				io.AddMousePosEvent(centerX, centerY);
 				if (actionType == AMOTION_EVENT_ACTION_POINTER_DOWN || !pinchActive)
 				{
+					const bool freshGesture = !pinchActive;
 					pinchActive = true;
 					pinchPreviousDistance = pinchBaseDistance = std::max(distance, 1.0f);
+					if (freshGesture)
+					{
+						// a new two/three-finger gesture: zoom, glide-scroll and
+						// tap detection all start over from here
+						pinchSpread = false;
+						scrollEngaged = false;
+						gestureStartX = gestureCenterX = centerX;
+						gestureStartY = gestureCenterY = centerY;
+					}
+					else
+					{
+						// a third finger joined: keep the glide anchored
+						gestureCenterX = centerX;
+						gestureCenterY = centerY;
+					}
 				}
 				else if (actionType == AMOTION_EVENT_ACTION_MOVE && distance > 1.0f)
 				{
@@ -344,6 +379,26 @@ namespace MikuMikuWorld
 					pinchPreviousDistance = distance;
                                         if (std::abs(distance - pinchBaseDistance) > 30.0f * density)
                                                 multiTapTravel = true;
+					// a real spread (not finger jitter) turns the gesture into a zoom;
+					// until then the fingers gliding together scroll like a wheel
+					if (std::abs(distance - pinchBaseDistance) > 15.0f * density)
+						pinchSpread = true;
+					if (!pinchSpread)
+					{
+						const float travelX = centerX - gestureStartX;
+						const float travelY = centerY - gestureStartY;
+						if (!scrollEngaged && travelX * travelX + travelY * travelY > 8.0f * 8.0f)
+							scrollEngaged = true;
+						if (scrollEngaged)
+							pendingTouchScroll += (centerY - gestureCenterY) / 50.0f;
+						gestureCenterX = centerX;
+						gestureCenterY = centerY;
+					}
+					// a quick swipe of the whole gesture is not a two/three-finger tap
+					const float totalX = centerX - gestureStartX;
+					const float totalY = centerY - gestureStartY;
+					if (totalX * totalX + totalY * totalY > 30.0f * 30.0f)
+						multiTapTravel = true;
 				}
 			}
 			if (leftDownPending)
@@ -373,6 +428,8 @@ namespace MikuMikuWorld
                                 multiTapTravel = false;
                                 multiTouchBlocked = false;
 				pinchActive = false;
+				pinchSpread = false;
+				scrollEngaged = false;
 			}
 			touchDown = false;
 			return;

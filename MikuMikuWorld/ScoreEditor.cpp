@@ -12,6 +12,7 @@
 #include "ScoreSerializeWindow.h"
 #ifdef __ANDROID__
 #include "AndroidFileDialog.h"
+#include "AndroidImGuiBackend.h"
 #endif
 #include "Canvas/Core/ChartIO.h"
 #include "Canvas/Core/SkillFever.h"
@@ -248,6 +249,16 @@ namespace MikuMikuWorld
 				if (ImGui::IsAnyPressed(config.input.flip)) context.flipSelection();
 				if (ImGui::IsAnyPressed(config.input.undo)) context.undo();
 				if (ImGui::IsAnyPressed(config.input.redo)) context.redo();
+#ifdef __ANDROID__
+				// two-finger tap = undo, three-finger tap = redo
+				if (const int multiTap = AndroidImGui_ConsumeMultiTap())
+				{
+					if (multiTap == 2)
+						context.undo();
+					else if (multiTap == 3)
+						context.redo();
+				}
+#endif
 				if (ImGui::IsAnyPressed(config.input.zoomOut, true)) timeline.setZoom(timeline.getZoom() - 0.25f);
 				if (ImGui::IsAnyPressed(config.input.zoomIn, true)) timeline.setZoom(timeline.getZoom() + 0.25f);
 				if (ImGui::IsAnyPressed(config.input.decreaseNoteSize, true)) edit.noteWidth = std::clamp(edit.noteWidth - 1, MIN_NOTE_WIDTH, MAX_NOTE_WIDTH);

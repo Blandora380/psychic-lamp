@@ -15,6 +15,7 @@
 #include "Rendering/Camera.h"
 #include "NoteSkin.h"
 #include "Clipboard.h"
+#include "AndroidImGuiBackend.h"
 #include <cmath>
 #include <algorithm>
 #include <cstdio>
@@ -23,6 +24,11 @@
 namespace MikuMikuWorld
 {
 	using json = nlohmann::json;
+
+	// Android touch: set while a one-finger drag is under way on the timeline's
+	// empty side areas (outside the note lanes); such drags pan the view instead
+	// of selecting, placing notes or moving the playhead
+	static bool s_dragOnTimelineSide = false;
 
 	static json hiSpeedSelectionToJson(const std::vector<HiSpeedChange>& hiSpeeds)
 	{
@@ -715,9 +721,28 @@ namespace MikuMikuWorld
 			hoverTick = snapTickFromPos(context.score, -mousePos.y);
 			hoverLane = positionToLane(mousePos.x);
 
+#ifdef __ANDROID__
+			// touch: a drag that starts on the empty side areas (outside the note
+			// lanes) pans the timeline instead of selecting or placing notes
+			const bool touchPointer = io.MouseSource == ImGuiMouseSource_TouchScreen;
+			const bool mouseOnTimelineSide = mouseInTimeline &&
+				(ImGui::GetMousePos().x < getTimelineStartX() || ImGui::GetMousePos().x > getTimelineEndX());
+#else
+			const bool touchPointer = false;
+			const bool mouseOnTimelineSide = false;
+#endif
+			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+				s_dragOnTimelineSide = touchPointer && mouseOnTimelineSide && !ImGui::IsAnyItemHovered();
+
 			if (mouseInTimeline && !UI::isAnyPopupOpen())
 			{
-				if (io.KeyCtrl)
+#ifdef __ANDROID__
+				// a spread pinch over the timeline zooms instead of scrolling
+				const bool pinchZoom = AndroidImGui_PinchSpread();
+#else
+				const bool pinchZoom = false;
+#endif
+				if (io.KeyCtrl || pinchZoom)
 				{
 					setZoom(zoom + (io.MouseWheel * 0.1f));
 				}
@@ -733,7 +758,8 @@ namespace MikuMikuWorld
 					if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
 					{
 						dragStart = mousePos;
-						if (!io.KeyCtrl && !io.KeyAlt && !ImGui::IsPopupOpen(IMGUI_TITLE(ICON_FA_MUSIC, "notes_timeline")))
+						if (!io.KeyCtrl && !io.KeyAlt && !ImGui::IsPopupOpen(IMGUI_TITLE(ICON_FA_MUSIC, "notes_timeline")) &&
+							!s_dragOnTimelineSide)
 						{
 							context.selectedNotes.clear();
 							selectedHiSpeedTicks.clear();
@@ -748,8 +774,16 @@ namespace MikuMikuWorld
 					}
 
 					// Clicked and dragging inside the timeline
-					if (clickedOnTimeline && ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsAnyItemHovered() && ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left, 10.0f) && !playing)
+					if (clickedOnTimeline && ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsAnyItemHovered() && ImGui::IsMouseDragPastThreshold(ImGuiMouseButton_Left, 10.0f) && !playing && !s_dragOnTimelineSide)
 						dragging = true;
+				}
+
+				// Android touch: dragging a side area pans the timeline, in any note mode
+				if (s_dragOnTimelineSide && !pasting &&
+					!ImGui::IsAnyItemHovered() && !ImGui::IsAnyItemActive() &&
+					ImGui::IsMouseDown(ImGuiMouseButton_Left) && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+				{
+					offset += io.MouseDelta.y;
 				}
 
 				if (ImGui::IsAnyPressed(config.input.cancelPaste) || ImGui::IsMouseClicked(ImGuiMouseButton_Right))
@@ -1105,7 +1139,8 @@ namespace MikuMikuWorld
 			// Update cursor tick after determining whether a note is hovered
 			// The cursor tick should not change if a note is hovered
 			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !isHoveringNote && mouseInTimeline && !playing && !pasting &&
-				!UI::isAnyPopupOpen() && currentMode == TimelineMode::Select && ImGui::IsWindowFocused())
+				!UI::isAnyPopupOpen() && currentMode == TimelineMode::Select && ImGui::IsWindowFocused() &&
+				!s_dragOnTimelineSide)
 			{
 				if (!ImGui::IsAnyItemHovered())
 				{
@@ -1419,7 +1454,7 @@ namespace MikuMikuWorld
 
 			context.pasteData.offsetTicks = hoverTick + context.pasteData.minTick;
 			previewPaste(context, renderer);
-			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !s_dragOnTimelineSide)
 				context.confirmPaste();
 		}
 
@@ -1427,8 +1462,9 @@ namespace MikuMikuWorld
 			!pasting && !playing && !UI::isAnyPopupOpen())
 		{
 			renderer->beginBatch();
-			previewInput(edit, renderer);
-			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && hoverTick >= 0 && !isHoveringNote)
+			if (!s_dragOnTimelineSide)
+				previewInput(edit, renderer);
+			if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && hoverTick >= 0 && !isHoveringNote && !s_dragOnTimelineSide)
 				executeInput(context, edit);
 
 			if (insertingHold && !ImGui::IsMouseDown(ImGuiMouseButton_Left))

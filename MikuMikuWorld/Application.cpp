@@ -418,9 +418,16 @@ namespace MikuMikuWorld
 		imgui->updateTitleFont(config.sekaiMode ? Canvas::Sekai::assets().font("FOT-RodinNTLGPro-DB.otf") : std::string{});
 
 #ifdef __ANDROID__
-		// two-finger pinch becomes a scroll: timeline scroll / zoom, popup scrolling
+		// a spread pinch becomes a wheel: the timeline turns it into a zoom,
+		// other windows scroll with it. Two fingers gliding together (without a
+		// spread) scroll whatever is under them like a wheel.
 		if (const float pinch = AndroidImGui_ConsumePinchZoom())
-			ImGui::GetIO().AddMouseWheelEvent(0.0f, pinch * 3.0f);
+		{
+			if (AndroidImGui_PinchSpread())
+				ImGui::GetIO().AddMouseWheelEvent(0.0f, pinch * 4.0f);
+		}
+		if (const float touchScroll = AndroidImGui_ConsumeTouchScroll())
+			ImGui::GetIO().AddMouseWheelEvent(0.0f, touchScroll);
 #endif
 		imgui->begin();
 
