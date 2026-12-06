@@ -111,6 +111,9 @@ else()
         # NDK toolchain: zlib.h + libz live in the sysroot (link plain -lz; no
         # find_package needed), pthreads are in libc
         target_link_libraries(canvas_core PUBLIC z ${CMAKE_DL_LIBS} m)
+        # the NDK adds -Werror=format-security; the codebase has pre-existing
+        # ImGui::Text(variable) calls that only warn on desktop
+        target_compile_options(canvas_core PUBLIC -Wno-error=format-security)
     else()
         find_package(ZLIB REQUIRED)
         find_package(Threads REQUIRED)
