@@ -63,10 +63,19 @@ namespace
 				continue;
 			const std::string childAsset = "res/" + relativePath;
 			const auto childDestination = destination / std::filesystem::path(relativePath);
-			std::filesystem::create_directories(childDestination.parent_path());
 			AAsset* asset = AAssetManager_open(assets, childAsset.c_str(), AASSET_MODE_STREAMING);
 			if (!asset)
 				continue;
+			// unchanged since the last launch: skip (the model alone is 83 MB)
+			const auto length = AAsset_getLength(asset);
+			std::error_code sizeError;
+			if (std::filesystem::exists(childDestination, sizeError) &&
+				std::filesystem::file_size(childDestination, sizeError) == length && !sizeError)
+			{
+				AAsset_close(asset);
+				continue;
+			}
+			std::filesystem::create_directories(childDestination.parent_path());
 
 			std::ofstream output(childDestination, std::ios::binary | std::ios::trunc);
 			char buffer[32 * 1024];

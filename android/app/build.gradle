@@ -62,11 +62,11 @@ dependencies {
 
 // Bundle MikuMikuWorld/res into the APK and write the index AndroidMain's
 // copyAssetTree() reads (res/android_asset_index.txt). The Windows-only
-// ONNX runtime and model stay out: beat detection is desktop-only.
+// The ONNX runtime .so ships in jniLibs (BeatDetect dlopens it from the native
+// lib dir); the Beat This! model is bundled as a regular asset.
 tasks.register('syncEditorAssets', Sync) {
     from(file('../../MikuMikuWorld/res')) {
         exclude 'ort/**'
-        exclude 'models/**'
     }
     into layout.buildDirectory.dir('generated/assets/canvas/res')
     doLast {

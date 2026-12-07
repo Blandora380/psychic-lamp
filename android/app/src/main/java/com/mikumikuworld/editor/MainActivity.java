@@ -336,6 +336,11 @@ public final class MainActivity extends NativeActivity {
         VideoExportService.updateProgress(frames, total, finalizing);
     }
 
+    // Absolute path of a bundled native library (for native dlopen, e.g. ONNX Runtime)
+    public String nativeLibraryFile(String name) {
+        return new File(getApplicationInfo().nativeLibraryDir, name).getAbsolutePath();
+    }
+
     private String displayName(Uri uri) {
         try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
             if (cursor != null && cursor.moveToFirst()) {

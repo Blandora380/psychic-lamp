@@ -22,6 +22,8 @@ namespace MikuMikuWorld
 	int64_t AndroidFileDialog_StartFfmpeg(const std::vector<std::string>& arguments);
 	int AndroidFileDialog_GetFfmpegStatus(int64_t sessionId);
 	void AndroidFileDialog_CancelFfmpeg(int64_t sessionId);
+	// absolute path of a library in the APK's native lib dir (for dlopen)
+	std::string AndroidFileDialog_NativeLibrary(const std::string& name);
 #endif
 	void AndroidFileDialog_ShowExportVideoPlayer();
 	void AndroidFileDialog_HideExportVideoPlayer();

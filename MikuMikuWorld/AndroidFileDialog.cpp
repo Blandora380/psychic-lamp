@@ -300,6 +300,45 @@ namespace MikuMikuWorld
 		if (attached) javaVm->DetachCurrentThread();
 	}
 
+	// The APK's installed native library directory (getApplicationInfo().nativeLibraryDir):
+	// a dlopen() target that must be a full path, e.g. libonnxruntime.so for beat detection.
+	std::string AndroidFileDialog_NativeLibrary(const std::string& name)
+	{
+		bool attached = false;
+		JNIEnv* environment = getEnvironment(attached);
+		if (!environment || !activityObject)
+			return name;
+		const jclass activityClass = environment->GetObjectClass(activityObject);
+		const jmethodID method = environment->GetMethodID(activityClass, "nativeLibraryFile",
+			"(Ljava/lang/String;)Ljava/lang/String;");
+		if (!method)
+		{
+			environment->ExceptionClear();
+			environment->DeleteLocalRef(activityClass);
+			if (attached) javaVm->DetachCurrentThread();
+			return name;
+		}
+		jstring javaName = environment->NewStringUTF(name.c_str());
+		std::string path;
+		const auto result = static_cast<jstring>(environment->CallObjectMethod(activityObject, method, javaName));
+		if (result)
+		{
+			const char* chars = environment->GetStringUTFChars(result, nullptr);
+			if (chars)
+			{
+				path = chars;
+				environment->ReleaseStringUTFChars(result, chars);
+			}
+			environment->DeleteLocalRef(result);
+		}
+		environment->DeleteLocalRef(javaName);
+		environment->DeleteLocalRef(activityClass);
+		if (environment->ExceptionCheck())
+			environment->ExceptionClear();
+		if (attached) javaVm->DetachCurrentThread();
+		return path.empty() ? name : path;
+	}
+
 	void AndroidFileDialog_ShowExportVideoPlayer()
 	{
 		backgroundExportActive = true;

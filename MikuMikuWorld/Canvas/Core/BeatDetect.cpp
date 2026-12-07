@@ -3,6 +3,9 @@
 #include "BeatDetect.h"
 #include "AudioCodecs.h"
 #include "ort/onnxruntime_c_api.h"
+#ifdef __ANDROID__
+#include "../../AndroidFileDialog.h"
+#endif
 
 #include <algorithm>
 #include <chrono>
@@ -53,7 +56,12 @@ namespace Canvas::BeatDetect
 		const char* lib = "libonnxruntime.so";
 #endif
 		Runtime runtime;
+#ifdef __ANDROID__
+		// the ONNX Runtime library ships in the APK's jniLibs; resolve its installed path
+		runtime.dllPath = MikuMikuWorld::AndroidFileDialog_NativeLibrary(lib);
+#else
 		runtime.dllPath = (dir / "res" / "ort" / lib).u8string();
+#endif
 		runtime.modelPath = (dir / "res" / "models" / "beat_this.onnx").u8string();
 		return runtime;
 	}
