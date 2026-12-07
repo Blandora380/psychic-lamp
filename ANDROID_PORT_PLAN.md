@@ -43,16 +43,35 @@ shell from the author's earlier MikuMikuWorld Android port.
   `MikuMikuWorld/FfmpegEncoder.{h,cpp}` — frames go into a FIFO via a writer
   thread, `MainActivity.startFfmpegExport` runs the session, and the result is
   pushed into the picked SAF document with `AndroidFileDialog_Commit`. The
-  build has no libx264, so encoding uses `h264_mediacodec` (hardware). v1
-  runs the export in the foreground only (no export service yet), so keep the
-  app open and the screen on while it runs.
+  build has no libx264, so encoding uses `h264_mediacodec` (hardware). The
+  export runs behind `VideoExportService` (foreground service, progress
+  notification, wake lock, screen kept on), so it survives leaving the app.
 
-## Not in the MVP
+## Ported after the MVP
 
-- 2MV playback (Media Foundation / video background decoding) — desktop only.
-- Beat detection (ONNX) — `res/ort` and `res/models` are excluded from the APK.
-- Video export as a background/foreground service (the reference port's
-  `VideoExportService` is deferred; export runs while the app stays open).
+- **Match timeline width to the window** now defaults to on
+  (`matchTimelineSizeToScreen`, `ApplicationConfiguration.{h,cpp}`).
+- **2MV playback** (`Canvas/Video/MoviePlayer.cpp`): Android probes and decodes
+  movies in-process with the bundled FFmpeg libraries (avformat/avcodec/swscale
+  → NV12) — no Media Foundation and no ffmpeg executable on Android. Frames land
+  on the same clock-hold pattern Windows uses. `EffectAudio` extracts clip sound
+  in-process to a 44.1 kHz stereo s16 WAV with a hand-written linear resample
+  (the bundled FFmpeg has no libswresample); the game's own live sounds keep
+  working through miniaudio as before.
+- **Beat detection** (`Canvas/Core/BeatDetect.cpp`): ONNX Runtime 1.32.0
+  (`libonnxruntime.so` ×2 ABIs in `jniLibs`, resolved to its installed path via
+  `AndroidFileDialog_NativeLibrary` → `MainActivity.nativeLibraryFile`) and the
+  Beat This! model (`res/models/beat_this.onnx`, 83 MB) bundled as an asset.
+  `copyAssetTree` skips assets already extracted at the same size, so the model
+  is written once on first launch.
+- **Export service**: `VideoExportService.java` (foreground service with a
+  progress notification and a partial wake lock) plus the manifest permissions
+  (`FOREGROUND_SERVICE*`, `POST_NOTIFICATIONS`, `WAKE_LOCK`). The reference
+  port's YouTube WebView overlay was deliberately not ported.
+
+## Not ported
+
+- The reference port's YouTube WebView overlay for video export (out of scope).
 
 ## Building
 
