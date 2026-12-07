@@ -42,9 +42,19 @@ android {
             minifyEnabled false
         }
     }
+
+    packaging {
+        jniLibs {
+            // extract native libs to disk: FFmpegKit dlopens its libraries by path
+            useLegacyPackaging true
+        }
+    }
 }
 
 dependencies {
+    // ffmpeg-kit (Java session API); the matching .so set lives in src/main/jniLibs
+    // and is linked by CMakeLists.txt (FfmpegEncoder checks encoders at runtime)
+    implementation files('../ffmpeg-kit-video-8.1.7.aar')
 }
 
 // Bundle MikuMikuWorld/res into the APK and write the index AndroidMain's

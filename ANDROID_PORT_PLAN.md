@@ -37,12 +37,22 @@ shell from the author's earlier MikuMikuWorld Android port.
 - Saves go through SAF: the picker returns a local copy under the app's files
   dir, and `ScoreEditor::save` pushes the result back with
   `AndroidFileDialog_Commit` (MainActivity `commitDocument`).
+- **Export Video (File > Export Video → MP4)** works on Android: the bundled
+  FFmpegKit (`android/ffmpeg-kit-video-8.1.7.aar` + `android/app/src/main/jniLibs/*.so`,
+  linked by `CMakeLists.txt` against `android/ffmpeg-sdk/`) encodes through
+  `MikuMikuWorld/FfmpegEncoder.{h,cpp}` — frames go into a FIFO via a writer
+  thread, `MainActivity.startFfmpegExport` runs the session, and the result is
+  pushed into the picked SAF document with `AndroidFileDialog_Commit`. The
+  build has no libx264, so encoding uses `h264_mediacodec` (hardware). v1
+  runs the export in the foreground only (no export service yet), so keep the
+  app open and the screen on while it runs.
 
 ## Not in the MVP
 
-- Video export / 2MV playback (ffmpeg + Media Foundation) — desktop only.
+- 2MV playback (Media Foundation / video background decoding) — desktop only.
 - Beat detection (ONNX) — `res/ort` and `res/models` are excluded from the APK.
-- ffmpeg-kit wiring (the JNI stubs are present but the AAR is not bundled).
+- Video export as a background/foreground service (the reference port's
+  `VideoExportService` is deferred; export runs while the app stays open).
 
 ## Building
 

@@ -16,6 +16,9 @@
 #include "../Preview/LiveOverlay.h"
 #include "../Preview/CustomSkins.h"
 #include "../Preview/IntroOverlay.h"
+#ifdef __ANDROID__
+#include "../../AndroidFileDialog.h"
+#endif
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -101,6 +104,34 @@ namespace Canvas::Video
 			for (size_t i = all.size() > lines ? all.size() - lines : 0; i < all.size(); ++i)
 				out += all[i] + "\n";
 			return out;
+		}
+
+		// the chart's name the export file is named after (never "<name>.mp4": next to a
+		// song that name is its 2DMV, which the export would overwrite)
+		std::string exportBaseName(const ScoreContext& context)
+		{
+			return context.workingData.filename.empty()
+				? (context.workingData.title.empty() ? std::string("chart") : context.workingData.title)
+				: IO::File::getFilenameWithoutExtension(context.workingData.filename);
+		}
+
+		// A writable scratch directory for the hit-sounds WAV and the log.
+		fs::path exportTempDir()
+		{
+			std::error_code error;
+			const fs::path temp = fs::temp_directory_path(error);
+			if (!error && !temp.empty())
+			{
+				fs::create_directories(temp, error);
+				if (!error)
+					return temp;
+			}
+#ifdef __ANDROID__
+			// Android has no /tmp and TMPDIR may be unset; the shell temp dir is world-writable
+			return fs::path("/data/local/tmp");
+#else
+			return fs::path(".");
+#endif
 		}
 	}
 
@@ -278,11 +309,17 @@ namespace Canvas::Video
 		settings.height = config.videoHeight;
 		settings.fps = config.videoFps;
 		settings.hitSounds = config.videoHitSounds;
+#ifdef __ANDROID__
+		// On Android the output must come from the SAF picker: the encoder writes a local
+		// copy that AndroidFileDialog_Commit pushes back into the picked document, so a
+		// remembered path from an earlier run (already committed) would go nowhere.
+		settings.output.clear();
+		(void)context;
+		ffmpegFound = MikuMikuWorld::FfmpegEncoder::isAvailable();
+#else
 		if (settings.output.empty())
 		{
-			const std::string base = context.workingData.filename.empty()
-				? (context.workingData.title.empty() ? std::string("chart") : context.workingData.title)
-				: IO::File::getFilenameWithoutExtension(context.workingData.filename);
+			const std::string base = exportBaseName(context);
 			const std::string folder = context.workingData.filename.empty() ? std::string{} : fs::u8path(context.workingData.filename).parent_path().u8string();
 			// never "<name>.mp4": next to a song that name is its 2DMV, which the export would overwrite
 			const std::string name = base + " (preview).mp4";
@@ -290,6 +327,7 @@ namespace Canvas::Video
 		}
 
 		ffmpegFound = ffmpegAvailable(config.ffmpegPath);
+#endif
 		state = State::Settings;
 		openRequested = true;
 	}
@@ -339,7 +377,7 @@ namespace Canvas::Video
 		const double duration = std::max(1.0, end - startSeconds);
 		frameCount = static_cast<int>(std::ceil(duration * settings.fps));
 
-		const fs::path temp = fs::temp_directory_path();
+		const fs::path temp = exportTempDir();
 		const std::string stamp = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
 		logFile = (temp / ("canvas_video_" + stamp + ".log")).u8string();
 		hitSoundsWav.clear();
@@ -358,6 +396,22 @@ namespace Canvas::Video
 		}
 		Canvas::Preview::setMovieFrameWaiting(true);
 
+#ifdef __ANDROID__
+		// chart time t plays music position t - offset: -ss picks that position, and a
+		// negative one (the video starts before the music does) delays the input instead
+		const double musicStart = startSeconds - offset;
+		const double musicDelay = std::max(0.0, -musicStart);
+		std::string encoderError;
+		if (!encoder.start(settings.output, settings.width, settings.height, settings.fps,
+			hasMusic ? music : std::string{}, static_cast<float>(musicStart), static_cast<float>(musicDelay),
+			hitSoundsWav, config.videoMusicVolume, static_cast<float>(duration), encoderError))
+		{
+			resultOk = false;
+			resultMessage = encoderError.empty() ? std::string(getString("video_ffmpeg_failed_to_start")) : encoderError;
+			cleanupTemporaryFiles();
+			return false;
+		}
+#else
 		// chart time t plays music position t - offset
 		const std::string cmd = buildFfmpegCommand(config.ffmpegPath, settings, duration, hasMusic ? music : std::string{},
 			startSeconds - offset, hitSoundsWav, logFile);
@@ -373,6 +427,7 @@ namespace Canvas::Video
 			cleanupTemporaryFiles();
 			return false;
 		}
+#endif
 
 		pixels.resize(static_cast<size_t>(settings.width) * settings.height * 4);
 		if (!framebuffer)
@@ -423,7 +478,12 @@ namespace Canvas::Video
 			glReadPixels(0, 0, settings.width, settings.height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
 			framebuffer->unblind();
 
-			if (std::fwrite(pixels.data(), 1, pixels.size(), pipe) != pixels.size())
+#ifdef __ANDROID__
+			const bool wrote = encoder.writeFrame(pixels);
+#else
+			const bool wrote = std::fwrite(pixels.data(), 1, pixels.size(), pipe) == pixels.size();
+#endif
+			if (!wrote)
 			{
 				resultOk = false;
 				resultMessage = getString("video_ffmpeg_stopped");
@@ -528,8 +588,17 @@ namespace Canvas::Video
 	void ExportWindow::finish(ScoreContext& context, bool cancelled)
 	{
 		Canvas::Preview::setMovieFrameWaiting(false);
+#ifdef __ANDROID__
+		int status = 0;
+		std::string encoderError;
+		if (cancelled)
+			encoder.cancel();
+		else if (!encoder.finish(encoderError))
+			status = 1;
+#else
 		const int status = IO::closeProcess(pipe);
 		pipe = nullptr;
+#endif
 		context.currentTick = savedTick;
 		context.scorePreviewDrawData.effectView.reset();
 		cleanupTemporaryFiles();
@@ -550,14 +619,40 @@ namespace Canvas::Video
 		else if (status != 0)
 		{
 			resultOk = false;
+#ifdef __ANDROID__
+			// the encoder knows why it failed; the log file only exists on the desktop path
+			resultMessage = encoderError.empty()
+				? IO::formatString("%s (%d)", getString("video_ffmpeg_error"), status)
+				: encoderError;
+			if (!log.empty())
+				resultMessage += "\n\n" + log;
+#else
 			resultMessage = IO::formatString("%s (%d)\n\n%s", getString("video_ffmpeg_error"), status, log.c_str());
+#endif
 		}
 		else
 		{
 			resultOk = true;
-			resultMessage = IO::formatString("%s\n%s", getString("video_done"), settings.output.c_str());
-			if (!warning.empty())
-				resultMessage += "\n\n" + warning;
+#ifdef __ANDROID__
+			// push the local encode into the SAF document the output was picked from
+			if (!AndroidFileDialog_Commit(settings.output))
+			{
+				resultOk = false;
+				resultMessage = "The video was encoded, but it could not be written to the selected document.";
+			}
+			else
+#endif
+			{
+				resultMessage = IO::formatString("%s\n%s", getString("video_done"),
+#ifdef __ANDROID__
+					IO::File::getFilename(settings.output).c_str()
+#else
+					settings.output.c_str()
+#endif
+				);
+				if (!warning.empty())
+					resultMessage += "\n\n" + warning;
+			}
 		}
 		state = State::Finished;
 		openRequested = true;
@@ -601,7 +696,13 @@ namespace Canvas::Video
 				dialog.title = getString("export_video");
 				dialog.filters = { { "MP4 Video", "*.mp4" } };
 				dialog.defaultExtension = "mp4";
+#ifdef __ANDROID__
+				dialog.inputFilename = settings.output.empty()
+					? exportBaseName(context) + " (preview)"
+					: IO::File::getFilenameWithoutExtension(settings.output);
+#else
 				dialog.inputFilename = IO::File::getFilenameWithoutExtension(settings.output);
+#endif
 				dialog.parentWindowHandle = Application::windowState.windowHandle;
 				if (dialog.saveFile() == IO::FileDialogResult::OK)
 					settings.output = dialog.outputFilename;
@@ -729,13 +830,22 @@ namespace Canvas::Video
 				ImGui::TextUnformatted(resultMessage.c_str());
 			ImGui::PopTextWrapPos();
 			ImGui::Separator();
+#ifndef __ANDROID__
+			// no shell on Android: the file landed in the picked SAF document
 			const float half = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) / 2;
 			ImGui::BeginDisabled(!resultOk);
 			if (ImGui::Button(getString("video_show_file"), { half, 0 }))
 				IO::openInShell(fs::u8path(settings.output).parent_path().u8string());
 			ImGui::EndDisabled();
 			ImGui::SameLine();
-			if (ImGui::Button("OK", { half, 0 }))
+#endif
+			if (ImGui::Button("OK", {
+#ifdef __ANDROID__
+				-1
+#else
+				half
+#endif
+				, 0 }))
 			{
 				state = State::Closed;
 				ImGui::CloseCurrentPopup();

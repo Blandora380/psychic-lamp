@@ -1,6 +1,9 @@
 #pragma once
 #include "../../Rendering/Framebuffer.h"
 #include "FfmpegInstaller.h"
+#ifdef __ANDROID__
+#include "../../FfmpegEncoder.h"
+#endif
 #include <cstdint>
 #include <cstdio>
 #include <memory>
@@ -58,6 +61,10 @@ namespace Canvas::Video
 
 		// running
 		FILE* pipe{ nullptr };
+#ifdef __ANDROID__
+		// bundled FFmpegKit encoder: frames go into a FIFO through a writer thread
+		MikuMikuWorld::FfmpegEncoder encoder;
+#endif
 		// created at export start: a default-constructed Framebuffer has no GL objects
 		std::unique_ptr<MikuMikuWorld::Framebuffer> framebuffer;
 		std::vector<uint8_t> pixels;

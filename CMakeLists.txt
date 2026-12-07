@@ -210,6 +210,21 @@ if(CANVAS_BUILD_APP)
         # native_app_glue + the JNI entry points must survive linker GC
         target_link_options(main PRIVATE "-u" "ANativeActivity_onCreate")
         target_link_libraries(main PRIVATE android log EGL GLESv3 z)
+
+        # Bundled FFmpeg (android/app/src/main/jniLibs): FfmpegEncoder queries
+        # the encoders (avcodec_find_encoder_by_name) and FFmpegKit runs the
+        # session. Linking also loads the libraries at process start so the
+        # Java wrapper finds them already mapped.
+        set(FFMPEG_SDK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android/ffmpeg-sdk")
+        set(FFMPEG_JNILIB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android/app/src/main/jniLibs/${ANDROID_ABI}")
+        target_include_directories(main PRIVATE "${FFMPEG_SDK_DIR}/include" "${FFMPEG_SDK_DIR}/include-generated")
+        foreach(FFMPEG_COMPONENT avutil avcodec avformat swscale)
+            add_library(ffmpeg_${FFMPEG_COMPONENT} SHARED IMPORTED)
+            set_target_properties(ffmpeg_${FFMPEG_COMPONENT} PROPERTIES
+                IMPORTED_LOCATION "${FFMPEG_JNILIB_DIR}/lib${FFMPEG_COMPONENT}.so"
+            )
+        endforeach()
+        target_link_libraries(main PRIVATE ffmpeg_avformat ffmpeg_avcodec ffmpeg_swscale ffmpeg_avutil)
     else()
         add_executable(CanvasEditor ${CANVAS_APP_SOURCES})
         target_link_libraries(CanvasEditor PRIVATE canvas_core)

@@ -26,6 +26,11 @@ import java.io.OutputStream;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import com.arthenica.ffmpegkit.FFmpegKit;
+import com.arthenica.ffmpegkit.FFmpegSession;
+import com.arthenica.ffmpegkit.ReturnCode;
+import com.arthenica.ffmpegkit.SessionState;
 
 public final class MainActivity extends NativeActivity {
     private static final int IMMERSIVE_FLAGS = View.SYSTEM_UI_FLAG_FULLSCREEN |
@@ -43,6 +48,7 @@ public final class MainActivity extends NativeActivity {
     private boolean clearingImeText;
     private final Map<String, Uri> pendingExports = new HashMap<>();
     private final Map<String, Uri> importedDocuments = new HashMap<>();
+    private final Map<Long, FFmpegSession> ffmpegExportSessions = new ConcurrentHashMap<>();
 
     @Override
     protected void onCreate(android.os.Bundle savedInstanceState) {
@@ -268,6 +274,45 @@ public final class MainActivity extends NativeActivity {
         } catch (Exception exception) {
             return false;
         }
+    }
+
+    // Video export: runs the bundled FFmpegKit session. The native FfmpegEncoder
+    // pipes raw RGBA frames into a FIFO this session reads from.
+    public long startFfmpegExport(String[] arguments) {
+        try {
+            FFmpegSession session = FFmpegKit.executeWithArgumentsAsync(arguments, completed -> {
+                Log.i("MMWFFmpeg", "FFmpeg completed with state " + completed.getState()
+                        + ", return code " + completed.getReturnCode() + ": " + completed.getOutput());
+            }, line -> Log.i("MMWFFmpegLog", line.getMessage()), null);
+            if (session == null) {
+                Log.e("MMWFFmpeg", "FFmpegKit returned no session");
+                return 0;
+            }
+            long id = session.getSessionId();
+            ffmpegExportSessions.put(id, session);
+            return id;
+        } catch (Throwable error) {
+            Log.e("MMWFFmpeg", "Could not start FFmpegKit session", error);
+            return 0;
+        }
+    }
+
+    public int getFfmpegExportStatus(long id) {
+        FFmpegSession session = ffmpegExportSessions.get(id);
+        if (session == null)
+            return -1;
+        SessionState state = session.getState();
+        if (state == SessionState.CREATED || state == SessionState.RUNNING)
+            return Integer.MAX_VALUE;
+        ReturnCode result = session.getReturnCode();
+        if (result == null || !ReturnCode.isSuccess(result))
+            Log.e("MMWFFmpeg", "FFmpeg session " + id + " failed with return code " + result + ": " + session.getOutput());
+        ffmpegExportSessions.remove(id);
+        return result == null ? -1 : result.getValue();
+    }
+
+    public void cancelFfmpegExport(long id) {
+        FFmpegKit.cancel(id);
     }
 
     private String displayName(Uri uri) {
