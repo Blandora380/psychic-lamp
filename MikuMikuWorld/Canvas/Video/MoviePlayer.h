@@ -12,7 +12,8 @@
 // Plays a song's 2DMV behind the score preview.
 //
 // Frames are decoded on a worker thread: on Windows by Media Foundation (part of Windows, nothing
-// to install), elsewhere (or when Windows cannot read the file) by ffmpeg, the same executable the
+// to install), on Android in-process with the bundled FFmpeg libraries (no ffmpeg executable
+// there), elsewhere (or when Windows cannot read the file) by ffmpeg, the same executable the
 // video exporter uses. The worker only copies the decoder's own YUV planes (NV12); the render
 // thread uploads them and a small shader turns them into the RGBA texture (colours, scaling and
 // the effect clips' "unmult" alpha all on the GPU, so a 1080p60 clip costs a memcpy). The player follows
@@ -39,7 +40,15 @@ namespace Canvas::Video
 		const std::string& getFile() const { return file; }
 		const std::string& getError() const { return error; }
 		// what decodes the open movie: "Windows" (Media Foundation) or "ffmpeg"
-		const char* getDecoder() const { return native ? "Windows" : "ffmpeg"; }
+		// (in-process with the bundled libraries on Android, the ffmpeg CLI elsewhere)
+		const char* getDecoder() const
+		{
+#ifdef _WIN32
+			return native ? "Windows" : "ffmpeg";
+#else
+			return "ffmpeg";
+#endif
+		}
 		int getWidth() const { return width; }
 		int getHeight() const { return height; }
 		double getDuration() const { return duration; }
@@ -116,7 +125,7 @@ namespace Canvas::Video
 		float tintRadians{}, tintSize{ 1.0f };
 
 		FILE* pipe{};
-		bool native{};			// Media Foundation decodes this file (Windows)
+		bool native{};			// in-process decode (Media Foundation on Windows, bundled FFmpeg on Android)
 		bool decoding{};		// a decoder is running (since the last start)
 		std::thread worker;
 		std::mutex mutex;

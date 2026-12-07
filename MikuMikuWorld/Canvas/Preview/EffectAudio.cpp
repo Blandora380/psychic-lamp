@@ -10,6 +10,19 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#ifdef __ANDROID__
+// the movie clips' sound is decoded in-process: Android has no ffmpeg executable and the
+// bundled FFmpeg has no libswresample, so the resample below is done by hand
+extern "C"
+{
+	#include <libavformat/avformat.h>
+	#include <libavcodec/avcodec.h>
+	#include <libavutil/frame.h>
+	#include <libavutil/samplefmt.h>
+}
+#include <cstdint>
+#include <fstream>
+#endif
 
 namespace fs = std::filesystem;
 using namespace MikuMikuWorld;
@@ -144,9 +157,185 @@ namespace Canvas::Preview
 			return names[static_cast<int>(sound)];
 		}
 
+#ifdef __ANDROID__
+		// Decode the clip's sound with the bundled FFmpeg and write a 44.1 kHz stereo s16 WAV
+		// once, into <user data>/cache. The bundled libraries have no libswresample, so the
+		// resample to 44100 is a simple linear interpolation between neighbouring samples.
+		bool extractAudioWithFfmpeg(const std::string& movie, const std::string& wav)
+		{
+			AVFormatContext* demuxer = nullptr;
+			AVCodecContext* codec = nullptr;
+			AVFrame* raw = nullptr;
+			AVPacket* packet = nullptr;
+			auto cleanup = [&] {
+				if (packet)
+					av_packet_free(&packet);
+				if (raw)
+					av_frame_free(&raw);
+				if (codec)
+					avcodec_free_context(&codec);
+				if (demuxer)
+					avformat_close_input(&demuxer);
+			};
+			int index = -1;
+			if (avformat_open_input(&demuxer, movie.c_str(), nullptr, nullptr) < 0 ||
+				avformat_find_stream_info(demuxer, nullptr) < 0 ||
+				(index = av_find_best_stream(demuxer, AVMEDIA_TYPE_AUDIO, -1, -1, nullptr, 0)) < 0)
+			{
+				cleanup();
+				return false;
+			}
+			const AVCodec* decoder = avcodec_find_decoder(demuxer->streams[index]->codecpar->codec_id);
+			codec = decoder ? avcodec_alloc_context3(decoder) : nullptr;
+			if (!codec || avcodec_parameters_to_context(codec, demuxer->streams[index]->codecpar) < 0 ||
+				avcodec_open2(codec, decoder, nullptr) < 0 || !(raw = av_frame_alloc()) || !(packet = av_packet_alloc()))
+			{
+				cleanup();
+				return false;
+			}
+			const int sourceRate = codec->sample_rate;
+			std::vector<float> pcm;	// interleaved stereo at the source rate
+
+			// one decoded block to interleaved stereo float (the four formats ffmpeg gives us here)
+			auto append = [&](const AVFrame* frame) {
+				const int channels = frame->ch_layout.nb_channels;
+				const int samples = frame->nb_samples;
+				if (channels <= 0 || samples <= 0)
+					return true;
+				const auto sampleFormat = static_cast<AVSampleFormat>(frame->format);
+				if (sampleFormat != AV_SAMPLE_FMT_FLTP && sampleFormat != AV_SAMPLE_FMT_FLT &&
+					sampleFormat != AV_SAMPLE_FMT_S16P && sampleFormat != AV_SAMPLE_FMT_S16)
+					return false;
+				const size_t base = pcm.size();
+				pcm.resize(base + static_cast<size_t>(samples) * 2);
+				for (int i = 0; i < samples; ++i)
+				{
+					float left = 0.0f, right = 0.0f;
+					if (sampleFormat == AV_SAMPLE_FMT_FLTP)
+					{
+						left = reinterpret_cast<const float*>(frame->extended_data[0])[i];
+						right = channels > 1 ? reinterpret_cast<const float*>(frame->extended_data[1])[i] : left;
+					}
+					else if (sampleFormat == AV_SAMPLE_FMT_FLT)
+					{
+						const float* data = reinterpret_cast<const float*>(frame->extended_data[0]);
+						left = data[i * channels];
+						right = channels > 1 ? data[i * channels + 1] : left;
+					}
+					else if (sampleFormat == AV_SAMPLE_FMT_S16P)
+					{
+						left = reinterpret_cast<const int16_t*>(frame->extended_data[0])[i] / 32768.0f;
+						right = channels > 1 ? reinterpret_cast<const int16_t*>(frame->extended_data[1])[i] / 32768.0f : left;
+					}
+					else
+					{
+						const int16_t* data = reinterpret_cast<const int16_t*>(frame->extended_data[0]);
+						left = data[i * channels] / 32768.0f;
+						right = channels > 1 ? data[i * channels + 1] / 32768.0f : left;
+					}
+					pcm[base + i * 2] = left;
+					pcm[base + i * 2 + 1] = right;
+				}
+				return true;
+			};
+			auto drain = [&] {
+				while (avcodec_receive_frame(codec, raw) == 0)
+				{
+					const bool more = append(raw);
+					av_frame_unref(raw);
+					if (!more)
+						return false;
+				}
+				return true;
+			};
+			bool decoded = true;
+			while (decoded && av_read_frame(demuxer, packet) >= 0)
+			{
+				if (packet->stream_index == index)
+				{
+					const int sent = avcodec_send_packet(codec, packet);
+					av_packet_unref(packet);
+					if (sent < 0)
+						break;
+					decoded = drain();
+				}
+				else
+					av_packet_unref(packet);
+			}
+			if (decoded)
+			{
+				avcodec_send_packet(codec, nullptr);
+				decoded = drain();
+			}
+			cleanup();
+			if (!decoded || pcm.empty() || sourceRate <= 0)
+				return false;
+
+			// linear resample to 44100 (no swr in the bundled libraries)
+			if (sourceRate != EFFECT_SAMPLE_RATE)
+			{
+				const double ratio = static_cast<double>(EFFECT_SAMPLE_RATE) / sourceRate;
+				const size_t sourceFrames = pcm.size() / 2;
+				const size_t targetFrames = static_cast<size_t>(sourceFrames * ratio);
+				std::vector<float> resampled(targetFrames * 2);
+				for (size_t i = 0; i < targetFrames; ++i)
+				{
+					const double position = i / ratio;
+					const size_t first = static_cast<size_t>(position);
+					const size_t second = std::min(first + 1, sourceFrames - 1);
+					const float mix = static_cast<float>(position - first);
+					resampled[i * 2] = pcm[first * 2] * (1.0f - mix) + pcm[second * 2] * mix;
+					resampled[i * 2 + 1] = pcm[first * 2 + 1] * (1.0f - mix) + pcm[second * 2 + 1] * mix;
+				}
+				pcm.swap(resampled);
+			}
+			if (pcm.empty())
+				return false;
+
+			std::ofstream out(fs::u8path(wav), std::ios::binary | std::ios::trunc);
+			if (!out)
+				return false;
+			const auto write32 = [&](uint32_t value) {
+				const char bytes[4] = { static_cast<char>(value), static_cast<char>(value >> 8),
+					static_cast<char>(value >> 16), static_cast<char>(value >> 24) };
+				out.write(bytes, 4);
+			};
+			const auto write16 = [&](uint16_t value) {
+				const char bytes[2] = { static_cast<char>(value), static_cast<char>(value >> 8) };
+				out.write(bytes, 2);
+			};
+			const uint32_t dataBytes = static_cast<uint32_t>(pcm.size() * sizeof(int16_t));
+			out.write("RIFF", 4);
+			write32(36 + dataBytes);
+			out.write("WAVE", 4);
+			out.write("fmt ", 4);
+			write32(16);
+			write16(1);		// PCM
+			write16(2);		// stereo
+			write32(EFFECT_SAMPLE_RATE);
+			write32(EFFECT_SAMPLE_RATE * 4);	// 44100 * 2 channels * 2 bytes
+			write16(4);		// block align
+			write16(16);	// bits per sample
+			out.write("data", 4);
+			write32(dataBytes);
+			std::vector<int16_t> samples(pcm.size());
+			for (size_t i = 0; i < pcm.size(); ++i)
+				samples[i] = static_cast<int16_t>(std::clamp(pcm[i], -1.0f, 1.0f) * 32767.0f);
+			out.write(reinterpret_cast<const char*>(samples.data()), static_cast<std::streamsize>(samples.size() * sizeof(int16_t)));
+			out.close();
+			return !out.fail() && IO::File::exists(wav);
+		}
+#endif
+
 		// the movie clips carry their sound: ffmpeg copies it out once into <user data>/cache
 		bool extractAudio(const std::string& movie, const std::string& wav)
 		{
+#ifdef __ANDROID__
+			// no ffmpeg executable: decode in-process with the bundled libraries
+			std::error_code error;
+			fs::create_directories(fs::u8path(wav).parent_path(), error);
+			return extractAudioWithFfmpeg(movie, wav);
+#else
 			const std::string& ffmpeg = config.ffmpegPath;
 			if (ffmpeg.empty())
 				return false;
@@ -155,6 +344,7 @@ namespace Canvas::Preview
 			int exitCode = -1;
 			IO::runProcess(IO::shellQuote(ffmpeg) + " -v error -y -i " + IO::shellQuote(movie) + " -vn -ac 2 -ar 44100 -c:a pcm_s16le " + IO::shellQuote(wav), &exitCode);
 			return exitCode == 0 && IO::File::exists(wav);
+#endif
 		}
 
 		struct Cache

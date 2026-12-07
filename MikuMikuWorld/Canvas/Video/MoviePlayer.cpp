@@ -11,6 +11,16 @@
 #include <csignal>
 #include <filesystem>
 #include <regex>
+#ifdef __ANDROID__
+// In-process decode: Android has no Media Foundation and no ffmpeg executable, so the
+// bundled FFmpeg libraries (the same ones the exporter links) read the movie directly.
+extern "C"
+{
+	#include <libavformat/avformat.h>
+	#include <libavcodec/avcodec.h>
+	#include <libswscale/swscale.h>
+}
+#endif
 #ifdef _WIN32
 #include <windows.h>
 #include <mfapi.h>
@@ -267,6 +277,35 @@ namespace Canvas::Video
 #endif
 
 		// ---------------------------------------------------------- YUV -> RGBA on the GPU
+#ifdef __ANDROID__
+		// ---------------------------------------------------------- bundled FFmpeg (Android)
+		// Size and length of the movie, read with libavformat (nothing external to run).
+		bool probeWithFfmpeg(const std::string& file, int& width, int& height, double& duration)
+		{
+			AVFormatContext* format = nullptr;
+			if (avformat_open_input(&format, file.c_str(), nullptr, nullptr) < 0)
+				return false;
+			bool ok = false;
+			if (avformat_find_stream_info(format, nullptr) >= 0)
+			{
+				const int index = av_find_best_stream(format, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+				if (index >= 0)
+				{
+					const AVStream* stream = format->streams[index];
+					width = stream->codecpar->width;
+					height = stream->codecpar->height;
+					if (stream->duration > 0 && stream->time_base.den > 0)
+						duration = static_cast<double>(stream->duration) * av_q2d(stream->time_base);
+					else if (format->duration > 0)
+						duration = static_cast<double>(format->duration) / AV_TIME_BASE;
+					ok = width > 0 && height > 0;
+				}
+			}
+			avformat_close_input(&format);
+			return ok;
+		}
+#endif
+
 		// One shared program: a full-screen triangle sampling the planes into the player's texture.
 		// mode 0 = NV12 (limited range, BT.709 or BT.601), 1 = BGRX. `unmult` gives AviUtl's alpha
 		// (the brightest channel) for the effect clips.
@@ -475,9 +514,17 @@ void main()
 #ifdef _WIN32
 		// Windows decodes MP4 (H.264 / HEVC with its extension), WMV, AVI...; ffmpeg only when it cannot
 		native = probeNative(movie, sourceWidth, sourceHeight, duration);
+#elif defined(__ANDROID__)
+		// in-process decode with the bundled FFmpeg libraries
+		native = probeWithFfmpeg(movie, sourceWidth, sourceHeight, duration);
 #endif
 		if (!native)
 		{
+#ifdef __ANDROID__
+			// no ffmpeg executable here: only the in-process probe above can read a movie
+			error = "this video could not be opened";
+			return false;
+#else
 			// ffmpeg prints the stream layout to stderr: "Duration: 00:03:12.34" and "Video: ... 1920x1080"
 			int status = 0;
 			const std::string info = ffmpeg.empty() ? std::string() :
@@ -498,6 +545,7 @@ void main()
 			const std::regex length(R"(Duration: (\d+):(\d+):(\d+(?:\.\d+)?))");
 			if (std::regex_search(info, match, length))
 				duration = std::stoi(match[1]) * 3600.0 + std::stoi(match[2]) * 60.0 + std::stod(match[3]);
+#endif
 		}
 		if (sourceWidth <= 0 || sourceHeight <= 0)
 		{
@@ -940,6 +988,166 @@ void main()
 			pictureEnd = time + frameLength;
 		}
 		release(reader);
+#elif defined(__ANDROID__)
+		// In-process decode with the bundled FFmpeg libraries. Same clock as Windows: each tick
+		// of the player's steady fps gets the latest movie frame that started before it, so a
+		// picture holds until the next one begins (and duplicates when the movie runs slower).
+		auto fail = [&](const char* what) {
+			std::lock_guard lock(mutex);
+			decodeError = std::string("Android could not decode the video (") + what + ")";
+		};
+		const int planeWidth = sourceWidth, planeHeight = sourceHeight;
+		AVFormatContext* format = nullptr;
+		AVCodecContext* codec = nullptr;
+		AVFrame* raw = nullptr;
+		AVPacket* packet = nullptr;
+		SwsContext* sws = nullptr;
+		int swsWidth = 0, swsHeight = 0;
+		bool ok = false;
+		int index = -1;
+		if (avformat_open_input(&format, file.c_str(), nullptr, nullptr) < 0)
+			fail("open");
+		else if (avformat_find_stream_info(format, nullptr) < 0)
+			fail("stream info");
+		else if ((index = av_find_best_stream(format, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0)) < 0)
+			fail("no video stream");
+		else
+		{
+			const AVCodec* decoder = avcodec_find_decoder(format->streams[index]->codecpar->codec_id);
+			codec = decoder ? avcodec_alloc_context3(decoder) : nullptr;
+			if (!codec)
+				fail("decoder");
+			else if (avcodec_parameters_to_context(codec, format->streams[index]->codecpar) < 0 ||
+				avcodec_open2(codec, decoder, nullptr) < 0)
+				fail("decoder setup");
+			else if (!(raw = av_frame_alloc()) || !(packet = av_packet_alloc()))
+				fail("out of memory");
+			else
+			{
+				ok = true;
+				// -ss before -i semantics: seek to the keyframe at or before the start
+				if (startTime > 0.0)
+					av_seek_frame(format, index,
+						static_cast<int64_t>(startTime / av_q2d(format->streams[index]->time_base)), AVSEEK_FLAG_BACKWARD);
+			}
+		}
+		// HD colours (BT.709) or SD (BT.601); the stream rarely says, so height decides as elsewhere
+		const bool bt709 = codec && (codec->colorspace == AVCOL_SPC_BT709 ||
+			(codec->colorspace == AVCOL_SPC_UNSPECIFIED && planeHeight >= 720));
+
+		std::vector<unsigned char> picture;
+		double pictureEnd = 0.0;
+		long tick = 0;
+		const double tickLength = fps > 0.0 ? 1.0 / fps : 1.0 / FPS;
+		auto emitUntil = [&](double limit) {
+			while (!picture.empty())
+			{
+				const double time = startTime + tick / fps;
+				if (time >= limit - 1e-6)
+					return true;
+				Frame frame;
+				frame.time = time;
+				frame.pixels = picture;
+				frame.nv12 = true;
+				frame.bt709 = bt709;
+				if (!pushFrame(std::move(frame)))
+					return false;
+				++tick;
+			}
+			return true;
+		};
+		// one decoded picture: queue it for every clock tick up to the next one
+		auto present = [&](AVFrame* decoded) {
+			const AVStream* stream = format->streams[index];
+			int64_t stamp = decoded->best_effort_timestamp;
+			if (stamp == AV_NOPTS_VALUE)
+				stamp = decoded->pts;
+			const double time = stamp != AV_NOPTS_VALUE ? stamp * av_q2d(stream->time_base) : pictureEnd;
+			const double frameLength = decoded->duration > 0 ? decoded->duration * av_q2d(stream->time_base) : tickLength;
+			// the previous picture holds until this one starts
+			if (!emitUntil(time))
+				return false;
+			// a picture of another size (a change mid-stream) is skipped, never stretched; frames
+			// entirely before the start are the keyframe the seek landed on
+			if (time + frameLength > startTime)
+			{
+				if (!sws)
+				{
+					// the pixel format is only known once a frame is decoded
+					sws = sws_getContext(decoded->width, decoded->height, static_cast<AVPixelFormat>(decoded->format),
+						planeWidth, planeHeight, AV_PIX_FMT_NV12, SWS_BILINEAR, nullptr, nullptr, nullptr);
+					swsWidth = decoded->width;
+					swsHeight = decoded->height;
+					if (!sws)
+					{
+						fail("conversion");
+						return false;
+					}
+				}
+				if (decoded->width == swsWidth && decoded->height == swsHeight)
+				{
+					picture.resize(static_cast<size_t>(planeWidth) * planeHeight * 3 / 2);
+					uint8_t* destination[4] = { picture.data(), picture.data() + planeWidth * planeHeight, nullptr, nullptr };
+					int strides[4] = { planeWidth, planeWidth, 0, 0 };
+					sws_scale(sws, decoded->data, decoded->linesize, 0, decoded->height, destination, strides);
+					pictureEnd = time + frameLength;
+				}
+			}
+			return true;
+		};
+		while (ok)
+		{
+			{
+				std::lock_guard lock(mutex);
+				if (stopping)
+					break;
+			}
+			if (av_read_frame(format, packet) < 0)
+			{
+				// end of stream: drain the decoder, then the last picture holds until its end
+				avcodec_send_packet(codec, nullptr);
+				while (avcodec_receive_frame(codec, raw) == 0 && present(raw))
+					av_frame_unref(raw);
+				emitUntil(pictureEnd);
+				break;
+			}
+			if (packet->stream_index == index)
+			{
+				const int sent = avcodec_send_packet(codec, packet);
+				av_packet_unref(packet);
+				if (sent < 0)
+				{
+					if (picture.empty())
+						fail("decode");
+					break;
+				}
+				bool stopped = false;
+				while (avcodec_receive_frame(codec, raw) == 0)
+				{
+					const bool keepGoing = present(raw);
+					av_frame_unref(raw);
+					if (!keepGoing)
+					{
+						stopped = true;
+						break;
+					}
+				}
+				if (stopped)
+					break;
+			}
+			else
+				av_packet_unref(packet);
+		}
+		if (sws)
+			sws_freeContext(sws);
+		if (packet)
+			av_packet_free(&packet);
+		if (raw)
+			av_frame_free(&raw);
+		if (codec)
+			avcodec_free_context(&codec);
+		if (format)
+			avformat_close_input(&format);
 #endif
 		finish();
 	}
