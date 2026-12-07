@@ -69,10 +69,12 @@ namespace Canvas::Preview
 			float offsetX{}, offsetY{};
 			ImVec2 lt, rt;			// the HUD's top-left / top-right anchors
 			ImVec2 at(float x, float y) const { return ImVec2(pos.x + offsetX + x * ui, pos.y + offsetY + y * ui); }
-			// a 1080p spot that sticks to the right / left edge when the picture is narrower than 16:9
-			// (like the game on a 4:3 tablet: the combo hugs the right, the skill panel the left)
-			ImVec2 atRight(float x, float y) const { return offsetX < 0 ? ImVec2(pos.x + size.x - (1920.0f - x) * ui, pos.y + offsetY + y * ui) : at(x, y); }
-			ImVec2 atLeft(float x, float y) const { return offsetX < 0 ? ImVec2(pos.x + x * ui, pos.y + offsetY + y * ui) : at(x, y); }
+			// a 1080p spot that sticks to the right / left edge when the picture is not 16:9
+			// (like the game: on a 4:3 tablet the combo hugs the right and the skill panel the
+			// left; a wide picture gets the same instead of these drifting inwards with the
+			// centred 16:9 box). Equal to at() in a 16:9 picture.
+			ImVec2 atRight(float x, float y) const { return ImVec2(pos.x + size.x - (1920.0f - x) * ui, pos.y + offsetY + y * ui); }
+			ImVec2 atLeft(float x, float y) const { return ImVec2(pos.x + x * ui, pos.y + offsetY + y * ui); }
 			// HUD rows stick to the top edge (the game does not letterbox them)
 			ImVec2 top(float x, float y) const { return ImVec2(pos.x + offsetX + x * ui, pos.y + y * ui); }
 			float s(float v) const { return v * ui; }
@@ -1104,8 +1106,10 @@ namespace Canvas::Preview
 				return;
 			// in from the screen edge, out the same way
 			const float shift = side * (240.0f * (1.0f - enter) + 200.0f * leave) - side * 14.0f * t;
-			// layout for the right side; the left side mirrors x round the middle
-			auto P = [&](float x, float y) { return L.at(left ? 1920.0f - x + shift : x + shift, y); };
+			// layout for the right side; the left side mirrors x round the middle. Anchored to the
+			// picture's own edges (its design x runs past 1920 / below 0), so the panel always comes
+			// in from the outer screen edge whatever the preview's aspect ratio is
+			auto P = [&](float x, float y) { return left ? L.atLeft(1920.0f - x + shift, y) : L.atRight(x + shift, y); };
 			const ImVec2 inTop = P(1250.0f, 340.0f), outTop = P(1990.0f, 458.0f);
 			const ImVec2 outBottom = P(1990.0f, 900.0f), inBottom = P(1380.0f, 700.0f);
 
