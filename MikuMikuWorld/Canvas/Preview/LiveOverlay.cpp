@@ -876,7 +876,9 @@ namespace Canvas::Preview
 			const SkinElement e = s.element("combo");
 			if (!e.visible || combo <= 0)
 				return;
-			const Hud h{ L, s, L.atRight(1631.44f, 474.44f), e };
+			// the combo stays on the centred 16:9 box (it is read against the stage, not the
+			// screen edge), unlike the skill panel / cut-ins
+			const Hud h{ L, s, L.at(1631.44f, 474.44f), e };
 			const std::string text = std::to_string(combo);
 			const int n = static_cast<int>(text.size());
 			const float pulse = (std::sin(time * 4.1887903f) + 1.0f) * 0.5f;
@@ -1309,7 +1311,8 @@ namespace Canvas::Preview
 				const SkinElement e = s.element("combo");
 				if (!e.visible || combo <= 0)
 					return;
-				const Object o{ L, s, L.atRight(960.0f + 684.0f + e.x, 540.0f - 90.0f + e.y), 1.44f * e.scale };
+				// like the default combo, this one stays on the centred 16:9 box
+			const Object o{ L, s, L.at(960.0f + 684.0f + e.x, 540.0f - 90.0f + e.y), 1.44f * e.scale };
 				const float apAlpha = std::min(1.0f, (std::sin(time * PI * 4.0f / 3.0f) + 1.0f) * 0.5f);
 				const char* face = allPerfect ? "assets/combo/p_" : "assets/combo/n_";
 				if (allPerfect)

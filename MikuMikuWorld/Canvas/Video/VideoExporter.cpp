@@ -698,7 +698,7 @@ namespace Canvas::Video
 		}
 
 		ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetWorkCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-		ImGui::SetNextWindowSize({ 520, 0 }, ImGuiCond_Always);
+		ImGui::SetNextWindowSize({ 520.0f * config.uiScale, 0 }, ImGuiCond_Always);
 		const std::string title = IO::formatString("%s %s%s", ICON_FA_FILM, getString("export_video"), popupId);
 		if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize))
 		{

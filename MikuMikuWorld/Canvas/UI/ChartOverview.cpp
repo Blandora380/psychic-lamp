@@ -254,7 +254,7 @@ namespace MikuMikuWorld
 			ImGui::MenuItem(getString("overview_show_issues"), nullptr, &config.overviewShowIssues);
 			ImGui::MenuItem(getString("overview_show_markers"), nullptr, &config.overviewShowMarkers);
 			ImGui::MenuItem(getString("overview_on_left"), nullptr, &config.overviewOnLeft);
-			ImGui::SetNextItemWidth(120);
+			ImGui::SetNextItemWidth(120.0f * config.uiScale);
 			ImGui::SliderInt(getString("overview_width"), &config.overviewWidth, 20, 160);
 			ImGui::Separator();
 			if (ImGui::MenuItem(getString("overview_hide")))

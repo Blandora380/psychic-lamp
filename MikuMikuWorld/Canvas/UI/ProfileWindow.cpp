@@ -163,7 +163,7 @@ namespace MikuMikuWorld
 		}
 
 		ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetWorkCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-		ImGui::SetNextWindowSize({ 640, 460 }, ImGuiCond_Always);
+		ImGui::SetNextWindowSize({ 640.0f * config.uiScale, 460.0f * config.uiScale }, ImGuiCond_Always);
 		const Canvas::ProfileLink profile = Canvas::ProfileLink::fromJson(config.profileLink);
 		const std::string title = IO::formatString("%s %s%s", ICON_FA_USER,
 			profile.displayName.empty() ? getString("profile_link") : profile.displayName.c_str(), POPUP);

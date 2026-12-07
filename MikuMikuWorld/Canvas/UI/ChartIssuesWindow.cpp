@@ -288,7 +288,7 @@ namespace MikuMikuWorld
 		{
 			ImGui::Checkbox(getString("issues_show_details"), &config.issuesShowDetails);
 			ImGui::Checkbox(getString("issues_click_focuses_timeline"), &config.issuesClickFocusesTimeline);
-			ImGui::SetNextItemWidth(200);
+			ImGui::SetNextItemWidth(200.0f * config.uiScale);
 			if (ImGui::BeginCombo(getString("issues_position_format"), getString(positionFormatKey(config.issuesPositionFormat))))
 			{
 				for (int format = 0; format < 4; ++format)

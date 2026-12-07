@@ -123,7 +123,7 @@ namespace MikuMikuWorld
 				ImGui::PopTextWrapPos();
 
 				ImGuiStyle& style = ImGui::GetStyle();
-				ImGui::SetNextItemWidth(160);
+				ImGui::SetNextItemWidth(160.0f * config.uiScale);
 				ImGui::SliderFloat(getString("ui_rounding"), &style.FrameRounding, 0.0f, 14.0f, "%.0f");
 				if (ImGui::IsItemEdited())
 				{

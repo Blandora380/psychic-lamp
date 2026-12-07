@@ -1,6 +1,7 @@
 #include "BpmDetectWindow.h"
 #include "../../UI.h"
 #include "../../Application.h"
+#include "../../ApplicationConfiguration.h"
 #include "../../ScoreContext.h"
 #include "../../Constants.h"
 #include "../../Tempo.h"
@@ -259,7 +260,7 @@ namespace Canvas
 			openRequested = false;
 		}
 		ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetWorkCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-		ImGui::SetNextWindowSize(ImVec2(620, 0), ImGuiCond_Always);
+		ImGui::SetNextWindowSize(ImVec2(620.0f * config.uiScale, 0), ImGuiCond_Always);
 		ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
 		const std::string title = IO::formatString("%s %s%s", ICON_FA_STOPWATCH, getString("bpm_select_title"), SELECT_POPUP);
 		bool open = true;
@@ -287,10 +288,10 @@ namespace Canvas
 		{
 			ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f), "%s",
 				IO::formatString(getString("bpm_failed"), error.c_str()).c_str());
-			if (!musicFile.empty() && ImGui::Button(getString("bpm_retry"), ImVec2(200, 0)))
+			if (!musicFile.empty() && ImGui::Button(getString("bpm_retry"), ImVec2(200.0f * config.uiScale, 0)))
 				start();
 			ImGui::SameLine();
-			if (ImGui::Button(getString("close"), ImVec2(120, 0)))
+			if (ImGui::Button(getString("close"), ImVec2(120.0f * config.uiScale, 0)))
 				ImGui::CloseCurrentPopup();
 		}
 		else if (state == State::Ready)
@@ -349,7 +350,7 @@ namespace Canvas
 			interpolateRequested = false;
 		}
 		ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetWorkCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-		ImGui::SetNextWindowSize(ImVec2(440, 0), ImGuiCond_Always);
+		ImGui::SetNextWindowSize(ImVec2(440.0f * config.uiScale, 0), ImGuiCond_Always);
 		ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
 		const std::string title = IO::formatString("%s %s%s", ICON_FA_CHART_LINE, getString("bpm_interp_title"), INTERP_POPUP);
 		if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize))

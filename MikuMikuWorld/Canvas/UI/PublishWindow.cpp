@@ -308,7 +308,7 @@ namespace MikuMikuWorld
 	void PublishWindow::drawManager()
 	{
 		ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetWorkCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-		ImGui::SetNextWindowSize({ 760, 480 }, ImGuiCond_Always);
+		ImGui::SetNextWindowSize({ 760.0f * config.uiScale, 480.0f * config.uiScale }, ImGuiCond_Always);
 		const std::string title = IO::formatString("%s %s%s", ICON_FA_UPLOAD, getString("export_targets"), MANAGER_POPUP);
 		if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_NoResize))
 			return;
@@ -419,7 +419,7 @@ namespace MikuMikuWorld
 			resultRequested = false;
 		}
 		ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetWorkCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-		ImGui::SetNextWindowSize({ 620, 360 }, ImGuiCond_Always);
+		ImGui::SetNextWindowSize({ 620.0f * config.uiScale, 360.0f * config.uiScale }, ImGuiCond_Always);
 		const std::string title = IO::formatString("%s %s%s", result.ok ? ICON_FA_CHECK_CIRCLE : ICON_FA_EXCLAMATION_TRIANGLE,
 			getString(result.ok ? "publish_done" : "publish_failed"), RESULT_POPUP);
 		if (ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_NoResize))

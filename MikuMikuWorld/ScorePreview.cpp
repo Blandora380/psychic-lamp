@@ -1725,7 +1725,7 @@ namespace MikuMikuWorld
 			ImGui::GetContentRegionAvail().x - style.WindowPadding.x * 4 - toolBarWidth,
 			style.WindowPadding.y * 5 + toolbarHudAvoidanceY
 		});
-		ImGui::SetNextWindowSizeConstraints({48, 0}, {120, FLT_MAX}, NULL);
+		ImGui::SetNextWindowSizeConstraints({48, 0}, {120.0f * config.uiScale, FLT_MAX}, NULL);
 		float childBgAlpha = std::clamp(easeInCubic(unlerp(MAX_NO_HOVER_TIME, 0, lastHoveredTime)), 0.25f, 1.f);
 		// the controls themselves fade too (not just their background): over the combo they are a
 		// faint outline until the mouse comes near the preview

@@ -1,4 +1,5 @@
 #include "Utilities.h"
+#include "ApplicationConfiguration.h"
 #include "ImGui/imgui_stdlib.h"
 #include "ImGui/imgui_internal.h"
 #include "UI.h"
@@ -293,7 +294,7 @@ namespace MikuMikuWorld
 		if (ImGui::IsItemHovered() && GImGui->HoveredIdTimer > 0.5f)
 		{
 			float txtWidth = ImGui::CalcTextSize(label).x + (ImGui::GetStyle().WindowPadding.x * 2);
-			ImGui::SetNextWindowSize(ImVec2(std::min(txtWidth, 250.0f), -1));
+			ImGui::SetNextWindowSize(ImVec2(std::min(txtWidth, 250.0f * config.uiScale), -1));
 			ImGui::BeginTooltipEx(ImGuiTooltipFlags_OverridePrevious, ImGuiWindowFlags_NoResize);
 			ImGui::TextWrapped(label);
 			ImGui::EndTooltip();

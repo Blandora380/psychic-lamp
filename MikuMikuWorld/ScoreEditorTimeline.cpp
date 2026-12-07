@@ -621,7 +621,7 @@ namespace MikuMikuWorld
 			if (ImGui::BeginMenu(getString("note_speed_ratio"), context.selectionHasEditableSpeedRatio()))
 			{
 				const ImGuiInputTextFlags flags = ImGuiInputTextFlags_AutoSelectAll | ImGuiInputTextFlags_CharsScientific | ImGuiInputTextFlags_EnterReturnsTrue;
-				ImGui::SetNextItemWidth(140.0f);
+				ImGui::SetNextItemWidth(140.0f * config.uiScale);
 				const bool submitted = ImGui::InputText("##note_speed_ratio", noteSpeedRatioInput.data(), noteSpeedRatioInput.size(), flags);
 				if ((submitted || ImGui::Button(getString("confirm"), ImVec2(-1, 0))) && applyNoteSpeedRatioInput(context))
 				{
@@ -1236,7 +1236,7 @@ namespace MikuMikuWorld
 			bool activated = false;
 
 			ImGui::SameLine();
-			ImGui::SetNextItemWidth(50);
+			ImGui::SetNextItemWidth(50.0f * config.uiScale);
 			ImGui::InputInt("##goto_measure", &gotoMeasure, 0, 0, ImGuiInputTextFlags_AutoSelectAll);
 			activated |= ImGui::IsItemFocused() && ImGui::IsKeyPressed(ImGuiKey_Enter, false);
 			UI::tooltip(getString("goto_measure"));
@@ -2744,7 +2744,7 @@ namespace MikuMikuWorld
 
 	void ScoreEditorTimeline::eventEditor(ScoreContext& context)
 	{
-		ImGui::SetNextWindowSize(ImVec2(280, -1), ImGuiCond_Always);
+		ImGui::SetNextWindowSize(ImVec2(280.0f * config.uiScale, -1), ImGuiCond_Always);
 		if (ImGui::BeginPopup("edit_event"))
 		{
 			std::string editLabel{"edit_"};

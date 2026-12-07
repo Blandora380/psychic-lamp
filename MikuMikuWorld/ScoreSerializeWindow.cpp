@@ -109,8 +109,12 @@ namespace MikuMikuWorld
 			ImGui::OpenPopup("###serializer_picker");
 
 		ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetWorkCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-		ImGui::SetNextWindowSizeConstraints({ 380, 300 }, { FLT_MAX, FLT_MAX });
-		ImGui::SetNextWindowSize(ImGui::GetMainViewport()->WorkSize / 2.2f, ImGuiCond_Always);
+		// follows the UI scale like every other dialog, but never past the screen
+		const ImVec2 work = ImGui::GetMainViewport()->WorkSize;
+		const ImVec2 win{ std::min(work.x / 2.2f * config.uiScale, work.x), std::min(work.y / 2.2f * config.uiScale, work.y) };
+		ImGui::SetNextWindowSizeConstraints({ std::min(380.0f * config.uiScale, win.x), std::min(300.0f * config.uiScale, win.y) },
+			{ FLT_MAX, FLT_MAX });
+		ImGui::SetNextWindowSize(win, ImGuiCond_Always);
 		ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
 		if (ImGui::BeginPopupModal(APP_NAME "###serializer_picker", NULL, ImGuiWindowFlags_NoResize))
 		{

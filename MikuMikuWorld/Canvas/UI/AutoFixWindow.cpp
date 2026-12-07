@@ -127,7 +127,7 @@ namespace MikuMikuWorld
 		}
 
 		ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetWorkCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-		ImGui::SetNextWindowSize(ImVec2(560, 0), ImGuiCond_Always);
+		ImGui::SetNextWindowSize(ImVec2(560.0f * config.uiScale, 0), ImGuiCond_Always);
 		ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
 		const std::string title = IO::formatString("%s%s", getString("auto_fix_title"), id);
 		if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize))

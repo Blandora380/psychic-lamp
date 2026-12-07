@@ -1,6 +1,7 @@
 #include "EditToolsWindow.h"
 #include "../../UI.h"
 #include "../../ScoreContext.h"
+#include "../../ApplicationConfiguration.h"
 #include "../../Constants.h"
 #include "../../Tempo.h"
 #include "../../ImGui/imgui_stdlib.h"
@@ -70,7 +71,7 @@ namespace Canvas
 			repeatRequested = false;
 		}
 		ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetWorkCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-		ImGui::SetNextWindowSize(ImVec2(460, 0), ImGuiCond_Always);
+		ImGui::SetNextWindowSize(ImVec2(460.0f * config.uiScale, 0), ImGuiCond_Always);
 		ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
 		const std::string title = IO::formatString("%s%s", getString("repeat_hold_mids_title"), id);
 		if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize))
@@ -147,7 +148,7 @@ namespace Canvas
 			interpolateRequested = false;
 		}
 		ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetWorkCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-		ImGui::SetNextWindowSize(ImVec2(460, 0), ImGuiCond_Always);
+		ImGui::SetNextWindowSize(ImVec2(460.0f * config.uiScale, 0), ImGuiCond_Always);
 		ImGui::SetNextWindowViewport(ImGui::GetMainViewport()->ID);
 		const std::string title = IO::formatString("%s%s", getString("interpolate_hispeed_title"), id);
 		if (!ImGui::BeginPopupModal(title.c_str(), nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize))
