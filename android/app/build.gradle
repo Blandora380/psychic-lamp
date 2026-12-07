@@ -47,6 +47,9 @@ android {
         jniLibs {
             // extract native libs to disk: FFmpegKit dlopens its libraries by path
             useLegacyPackaging true
+            // libc++_shared.so ships twice: from the ffmpeg-kit AAR/jniLibs and from
+            // the NDK STL the CMake target links (cxx/obj) - either copy is the same NDK
+            pickFirsts.add("**/libc++_shared.so")
         }
     }
 }
