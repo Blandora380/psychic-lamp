@@ -116,22 +116,39 @@ namespace Canvas::Video
 		}
 
 		// A writable scratch directory for the hit-sounds WAV and the log.
-		fs::path exportTempDir()
+		bool writableDir(const fs::path& dir)
 		{
 			std::error_code error;
+			fs::create_directories(dir, error);
+			if (error)
+				return false;
+			const fs::path probe = dir / ("canvas_probe_" +
+				std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+			std::ofstream out(probe, std::ios::binary);
+			if (!out)
+				return false;
+			out.close();
+			fs::remove(probe, error);
+			return true;
+		}
+
+		fs::path exportTempDir(const fs::path& preferred)
+		{
+			(void)preferred;
+			std::error_code error;
 			const fs::path temp = fs::temp_directory_path(error);
-			if (!error && !temp.empty())
-			{
-				fs::create_directories(temp, error);
-				if (!error)
-					return temp;
-			}
+			if (!error && !temp.empty() && writableDir(temp))
+				return temp;
 #ifdef __ANDROID__
-			// Android has no /tmp and TMPDIR may be unset; the shell temp dir is world-writable
-			return fs::path("/data/local/tmp");
-#else
-			return fs::path(".");
+			// Android may have no /tmp and no TMPDIR: the local export directory
+			// (the app's files dir behind the SAF picker) is always writable, and
+			// the shell temp dir is the last resort
+			if (!preferred.empty() && writableDir(preferred))
+				return preferred;
+			if (writableDir(fs::path("/data/local/tmp")))
+				return fs::path("/data/local/tmp");
 #endif
+			return fs::path(".");
 		}
 	}
 
@@ -377,7 +394,7 @@ namespace Canvas::Video
 		const double duration = std::max(1.0, end - startSeconds);
 		frameCount = static_cast<int>(std::ceil(duration * settings.fps));
 
-		const fs::path temp = exportTempDir();
+		const fs::path temp = exportTempDir(settings.output.empty() ? fs::path{} : fs::u8path(settings.output).parent_path());
 		const std::string stamp = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
 		logFile = (temp / ("canvas_video_" + stamp + ".log")).u8string();
 		hitSoundsWav.clear();
