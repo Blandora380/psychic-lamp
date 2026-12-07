@@ -89,6 +89,11 @@ namespace MikuMikuWorld
 		// SEKAI: the game's palette, sprites and drawing hooks
 		if (config.interfaceStyle == 0)
 		{
+			// rebuild from a pristine style: apply() only sets the fields it cares about, so
+			// without this every rebuild scales the leftovers (WindowMinSize, TouchExtraPadding...)
+			// again on top of last time and they grow without bound - a few UI scale steps made
+			// every window clamp to a giant white box
+			*style = ImGuiStyle();
 			const int index = std::clamp(config.accentColor, 0, static_cast<int>(UI::accentColors.size()) - 1);
 			Canvas::SekaiStyle::apply(*style, UI::accentColors[index], theme == BaseTheme::DARK);
 			accentColor = config.accentColor;

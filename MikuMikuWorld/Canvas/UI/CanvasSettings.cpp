@@ -54,6 +54,9 @@ namespace MikuMikuWorld
 	{
 		std::string newThemeName;
 		std::string themeStatus;
+		// the UI scale slider holds its value here while dragged; it is only written to
+		// config.uiScale on release (see drawInterfaceSettings)
+		float pendingUiScale = -1.0f;
 
 		void drawInterfaceSettings()
 		{
@@ -83,9 +86,19 @@ namespace MikuMikuWorld
 
 			UI::propertyLabel(getString("ui_scale"));
 			ImGui::SetNextItemWidth(-1);
-			float scalePercent = config.uiScale * 100.0f;
+			// committed on release, not while dragging: applying the scale live resizes the
+			// settings dialog under the pointer, and the same pointer position then maps to
+			// a higher value every frame - the slider ran away to 200% and the compounded
+			// style rebuilds grew every window until the screen went white
+			float scalePercent = pendingUiScale >= 0.0f ? pendingUiScale : config.uiScale * 100.0f;
 			if (ImGui::SliderFloat("##ui_scale", &scalePercent, 75.0f, 200.0f, "%.0f%%", ImGuiSliderFlags_AlwaysClamp))
-				config.uiScale = std::round(scalePercent / 5.0f) * 5.0f / 100.0f;
+				pendingUiScale = scalePercent;
+			// two separate checks: the value can change on the very frame the drag ends
+			if (ImGui::IsItemDeactivatedAfterEdit() && pendingUiScale >= 0.0f)
+			{
+				config.uiScale = std::round(pendingUiScale / 5.0f) * 5.0f / 100.0f;
+				pendingUiScale = -1.0f;
+			}
 			ImGui::NextColumn();
 
 			static const char* densityKeys[] = { "ui_density_compact", "ui_density_normal", "ui_density_roomy" };
@@ -189,6 +202,11 @@ namespace MikuMikuWorld
 			UI::endPropertyColumns();
 			note("ui_panels_note");
 		}
+	}
+
+	void cancelPendingUiScale()
+	{
+		pendingUiScale = -1.0f;
 	}
 
 	namespace

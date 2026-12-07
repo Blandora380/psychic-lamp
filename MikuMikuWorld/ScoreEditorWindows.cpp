@@ -996,6 +996,7 @@ namespace MikuMikuWorld
 		{
 			ImGui::OpenPopup(MODAL_TITLE("settings"));
 			open = false;
+			cancelPendingUiScale();	// a drag never finished: forget it
 		}
 
 		ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetWorkCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
