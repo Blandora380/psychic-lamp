@@ -86,7 +86,7 @@ namespace MikuMikuWorld
 		// settings
 		int timelineWidth;
 		int notesHeight;
-		bool matchTimelineSizeToScreen;
+		bool matchTimelineSizeToScreen{ true };
 		bool matchNotesSizeToTimeline;
 		float laneOpacity;
 		float backgroundBrightness;

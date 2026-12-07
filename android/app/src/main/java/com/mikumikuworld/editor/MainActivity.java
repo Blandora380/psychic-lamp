@@ -315,6 +315,27 @@ public final class MainActivity extends NativeActivity {
         FFmpegKit.cancel(id);
     }
 
+    // Video export: foreground service + progress notification, and keep the screen
+    // on while the encoder renders frames (called from the native VideoExporter).
+    public void showExportVideoPlayer() {
+        VideoExportService.resetProgress();
+        runOnUiThread(() -> {
+            startForegroundService(new Intent(this, VideoExportService.class));
+            getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        });
+    }
+
+    public void hideExportVideoPlayer() {
+        runOnUiThread(() -> {
+            getWindow().clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            stopService(new Intent(this, VideoExportService.class));
+        });
+    }
+
+    public void updateExportProgress(long frames, long total, boolean finalizing) {
+        VideoExportService.updateProgress(frames, total, finalizing);
+    }
+
     private String displayName(Uri uri) {
         try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
             if (cursor != null && cursor.moveToFirst()) {

@@ -428,6 +428,8 @@ namespace Canvas::Video
 			cleanupTemporaryFiles();
 			return false;
 		}
+		// foreground service + wake lock + keep-screen-on while the export runs
+		AndroidFileDialog_ShowExportVideoPlayer();
 #else
 		// chart time t plays music position t - offset
 		const std::string cmd = buildFfmpegCommand(config.ffmpegPath, settings, duration, hasMusic ? music : std::string{},
@@ -508,6 +510,9 @@ namespace Canvas::Video
 				return;
 			}
 			++frame;
+#ifdef __ANDROID__
+			AndroidFileDialog_UpdateExportProgress(frame, frameCount);
+#endif
 		}
 
 		Canvas::Preview::setIntroClock(-1.0);
@@ -606,12 +611,14 @@ namespace Canvas::Video
 	{
 		Canvas::Preview::setMovieFrameWaiting(false);
 #ifdef __ANDROID__
+		AndroidFileDialog_UpdateExportProgress(frame, frameCount, true);
 		int status = 0;
 		std::string encoderError;
 		if (cancelled)
 			encoder.cancel();
 		else if (!encoder.finish(encoderError))
 			status = 1;
+		AndroidFileDialog_HideExportVideoPlayer();
 #else
 		const int status = IO::closeProcess(pipe);
 		pipe = nullptr;

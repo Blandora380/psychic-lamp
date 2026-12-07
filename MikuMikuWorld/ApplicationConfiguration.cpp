@@ -66,7 +66,7 @@ namespace MikuMikuWorld
 			auto& timeline = config["timeline"];
 			timelineWidth = std::clamp(jsonIO::tryGetValue<int>(timeline, "lane_width", 26), MIN_LANE_WIDTH, MAX_LANE_WIDTH);
 			notesHeight = std::clamp(jsonIO::tryGetValue<int>(timeline, "notes_height", 26), MIN_NOTES_HEIGHT, MAX_NOTES_HEIGHT);
-			matchTimelineSizeToScreen = jsonIO::tryGetValue<bool>(timeline, "match_timeline_size_to_window", false);
+			matchTimelineSizeToScreen = jsonIO::tryGetValue<bool>(timeline, "match_timeline_size_to_window", true);
 			matchNotesSizeToTimeline = jsonIO::tryGetValue<bool>(timeline, "match_notes_size_to_timeline", true);
 
 			division = jsonIO::tryGetValue<int>(timeline, "division", 8);
@@ -460,6 +460,7 @@ namespace MikuMikuWorld
 
 		timelineWidth = 26;
 		notesHeight = 26;
+		matchTimelineSizeToScreen = true;
 		matchNotesSizeToTimeline = true;
 		division = 8;
 		zoom = 2.0f;
